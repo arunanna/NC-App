@@ -45,6 +45,7 @@ export function AppProvider({ children }) {
   const pendingNotification = useRef(null);
   const handledNotifications = useRef(new Set());
   const [, setLoadedPatients] = useState([]);
+  // Orders account verification reads; request identity is the stable session key.
   const revision = useRef(0);
   const sessionRef = useRef(session);
   const commitSession = useCallback(value => { sessionRef.current = value; setSession(value); }, []);
@@ -61,9 +62,10 @@ export function AppProvider({ children }) {
   }, [clearSession, services]);
 
   const api = useCallback(async (path, options) => {
-    if (!services) throw new ApiError('Please sign in again.', 401);
+    const current = sessionRef.current;
+    if (!services || current?.access !== 'approved' || current.user !== services.auth.currentUser) throw new ApiError('Please sign in again.', 401);
     return createApiClient({ baseUrl: path === '/api/mobile/intake/extract' ? config.longRequestsBaseUrl || config.apiBaseUrl : config.apiBaseUrl,
-      getUser: () => services.auth.currentUser, getSessionKey: () => revision.current, onUnauthorized: invalidate, accessPath: '/api/mobile/session' })(path, options);
+      getUser: () => services.auth.currentUser, getSessionKey: () => sessionRef.current?.key, onUnauthorized: invalidate, accessPath: '/api/mobile/session' })(path, options);
   }, [config.apiBaseUrl, config.longRequestsBaseUrl, invalidate, services]);
 
   const pushManager = useMemo(() => createPushManager({getSession: () => sessionRef.current, api,
@@ -86,7 +88,9 @@ export function AppProvider({ children }) {
       const profile = snapshot.exists() ? snapshot.data() : null;
       const access = profileAccess(profile, user);
       if (access !== 'approved') setLoadedPatients([]);
-      commitSession({ mode: 'live', user, profile, access, key: sameUser ? previous.key : `${user.uid}-${version}` });
+      // Routine token checks keep the workspace identity stable. Access changes
+      // must still invalidate in-flight work, even for the same Firebase user.
+      commitSession({ mode: 'live', user, profile, access, key: sameUser && previous.access === access ? previous.key : `${user.uid}-${version}` });
       setVerifying(false);
     } catch {
       if (version !== revision.current) return;
@@ -121,9 +125,10 @@ export function AppProvider({ children }) {
     return () => subscription.remove();
   }, [refreshAccount, pushManager]);
 
-  const ensureCurrent = useCallback(version => {
-    if (version !== revision.current || !sessionRef.current) throw new ApiError('Your session has changed.', 401);
-  }, []);
+  const ensureCurrent = useCallback(key => {
+    const current = sessionRef.current;
+    if (!current || key !== current.key || current.access !== 'approved' || current.user !== services?.auth.currentUser) throw new ApiError('Your session has changed.', 401);
+  }, [services]);
 
   const signIn = async (email, password) => {
     if (!services) throw new Error(config.error || 'Configure the development connection before signing in.');
@@ -158,7 +163,7 @@ export function AppProvider({ children }) {
   };
 
   const listPatients = useCallback(async (filters, signal) => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     if (!api || sessionRef.current?.access !== 'approved') throw new ApiError('Please sign in again.', 401);
     const result = await api(registryPath(filters), { signal });
     ensureCurrent(version);
@@ -170,7 +175,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const getPatient = useCallback(async id => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     const user = sessionRef.current?.user;
     if (typeof id !== 'string' || !id || id.includes('/')) throw new ApiError('This patient is unavailable.', 404);
     if (!api || sessionRef.current?.access !== 'approved') throw new ApiError('Please sign in again.', 401);
@@ -186,7 +191,7 @@ export function AppProvider({ children }) {
       recordPatients([value]); return value;
     } catch (failure) {
       if (failure?.code === 'STALE_PATIENT_READ') throw failure;
-      if (version === revision.current && sessionRef.current?.user === user
+      if (version === sessionRef.current?.key && sessionRef.current?.user === user
         && (failure?.code === 'permission-denied' || failure?.code === 'unauthenticated')) invalidate();
       throw new ApiError('This patient record could not be loaded. Please try again.');
     }
@@ -222,7 +227,7 @@ export function AppProvider({ children }) {
   }, [session?.key, session?.access, session?.mode, pushManager, openNotification]);
 
   const viewFile = useCallback(async (patient, file, download = false) => {
-    const current = sessionRef.current; const version = revision.current;
+    const current = sessionRef.current; const version = current?.key;
     if (!current || !canOpenFile(patient, file.s3Key, current.user.uid)) throw new Error('This document is unavailable.');
     const fresh = await getPatient(patient.id);
     ensureCurrent(version);
@@ -239,7 +244,7 @@ export function AppProvider({ children }) {
   }, [api, config.environment, ensureCurrent, getPatient]);
 
   const attachFiles = useCallback(async (patientId, entries, onChange) => {
-    const current = sessionRef.current; const version = revision.current;
+    const current = sessionRef.current; const version = current?.key;
     if (!current || current.mode !== 'live' || current.access !== 'approved') throw new Error('Sign in to attach files.');
     const ensure = () => ensureCurrent(version);
     const patient = await getPatient(patientId); ensure();
@@ -256,26 +261,26 @@ export function AppProvider({ children }) {
   };
 
   const listInbox = useCallback(async (cursor, signal) => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     const result = await api(`/api/mobile/notifications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, {signal});
     ensureCurrent(version); return result;
   }, [api, ensureCurrent]);
   const markInboxRead = useCallback(async id => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     const result = await api('/api/mobile/notifications', {method: 'PATCH', body: JSON.stringify({id, read: true})});
     ensureCurrent(version); return result;
   }, [api, ensureCurrent]);
   const uploadReferral = useCallback(async (entry, onChange) => {
-    const version = revision.current; const current = sessionRef.current;
+    const current = sessionRef.current; const version = current?.key;
     if (!current || current.access !== 'approved') throw new Error('Please sign in again.');
     return uploadRegistrationSource({entry, uid: current.user.uid, api, putFile: putAttachment, ensureCurrent: () => ensureCurrent(version), onChange});
   }, [api, ensureCurrent]);
   const extractReferral = useCallback(async entry => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     const result = await extractRegistration({entry, api}); ensureCurrent(version); return result;
   }, [api, ensureCurrent]);
   const createRegistration = useCallback(async attempt => {
-    const version = revision.current;
+    const version = sessionRef.current?.key;
     const result = await saveRegistration({attempt, api}); ensureCurrent(version); return result;
   }, [api, ensureCurrent]);
   const closePdfPreview = useCallback(() => setPdfPreview(null), []);

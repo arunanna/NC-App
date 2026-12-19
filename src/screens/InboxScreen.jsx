@@ -7,7 +7,7 @@ import {dateLabel, statusLabel, text} from '../domain/patients';
 import {colors} from '../ui/theme';
 export default function InboxScreen({navigation}) {
   const {listInbox, markInboxRead} = useApp(); const [items, setItems] = useState([]); const [cursor, setCursor] = useState(null);
-  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [opening, setOpening] = useState(''); const request = useRef(0); const active = useRef(true);
+  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [opening, setOpening] = useState(''); const request = useRef(0); const active = useRef(true); const focused = useRef(false); const openRequest = useRef(0);
   useEffect(() => {active.current = true; return () => {active.current = false;};}, []);
   const load = useCallback(async next => {
     const id = ++request.current; setLoading(true); setError('');
@@ -15,12 +15,17 @@ export default function InboxScreen({navigation}) {
     catch {if (active.current && id === request.current) setError('Inbox could not be loaded. Check your connection and try again.');}
     finally {if (active.current && id === request.current) setLoading(false);}
   }, [listInbox]);
-  useFocusEffect(useCallback(() => {load();}, [load]));
+  useFocusEffect(useCallback(() => {
+    focused.current = true; setOpening(''); setError(''); load();
+    return () => { focused.current = false; openRequest.current += 1; request.current += 1; };
+  }, [load]));
   const open = async item => {
+    const id = ++openRequest.current;
+    const current = () => active.current && focused.current && id === openRequest.current;
     setOpening(item.id); setError('');
-    try {await markInboxRead(item.id); if (!active.current) return; setItems(previous => previous.map(value => value.id === item.id ? {...value, readAt: new Date().toISOString()} : value)); navigation.navigate('Patients', {screen: 'PatientDetail', params: {patientId: item.patientId}});}
-    catch {if (active.current) setError('This update could not be opened. Refresh the inbox and try again.');}
-    finally {if (active.current) setOpening('');}
+    try {await markInboxRead(item.id); if (!current()) return; setItems(previous => previous.map(value => value.id === item.id ? {...value, readAt: new Date().toISOString()} : value)); navigation.navigate('Patients', {screen: 'PatientDetail', params: {patientId: item.patientId}});}
+    catch {if (current()) setError('This update could not be opened. Refresh the inbox and try again.');}
+    finally {if (current()) setOpening('');}
   };
   return <Screen refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load()} />}>
     <Title>Inbox</Title><Paragraph>Case updates and released reports.</Paragraph>

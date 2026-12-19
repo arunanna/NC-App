@@ -21,8 +21,14 @@ export default function RegisterPatientScreen({navigation}) {
       if (!active.current) {await Promise.all(files.map(cleanupAttachment)); return;}
       if (files.length > 1) {await Promise.all(files.map(cleanupAttachment)); throw new Error('Choose one referral document to start this patient. Other documents can be attached after saving.');}
       if (!files.length) return;
-      if (source.current) await cleanupAttachment(source.current);
+      const previous = source.current;
       source.current = files[0]; setEntry(files[0]);
+      if (previous) {
+        setForm({}); setProgress(0);
+        setNotice('Referral replaced. All patient details, including manual corrections, were cleared. Read the new document or enter its details before saving.');
+        previous.cancelled = true; previous.cancelUpload?.();
+        await cleanupAttachment(previous).catch(() => {});
+      }
     } catch (failure) {if (active.current) setError(failure.message);}
     finally {if (active.current) setBusy('');}
   };

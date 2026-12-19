@@ -17,6 +17,12 @@ includes current identity, client role and complete approval checks. A 403 for
 an individual action rechecks this gate; only a successful check preserves the
 workspace. Stale results cannot invalidate a replacement account.
 
+Account-verification reads have a separate ordering counter from the stable
+workspace key used by API requests and asynchronous work. Routine renewal for
+the same approved user preserves that key. Sign-out, account replacement and
+changes to approval, role or email binding invalidate old work. Provider-level
+tests exercise token-observer callbacks as well as API retries.
+
 - GET/PATCH `/api/mobile/notifications` reads and acknowledges server-persisted
   owner events, using bounded opaque pagination. The app no longer infers inbox
   events from loaded patient snapshots. Names are resolved from current owned
@@ -38,6 +44,17 @@ A registration attempt retains its successful upload key and idempotency key on
 retry. Confirmed rejection allows correction when no earlier uncertain write
 exists; network/5xx uncertainty preserves the exact submitted attempt. Local
 staging is cleaned on leaving the screen. No live patient writes occur in tests.
+
+Choosing a replacement referral clears all previous patient details, including
+manual corrections, and explains the reset before the next read/save. Choosing
+the first referral preserves existing manual entries. Cancelling or rejecting a
+selection retains the existing source and fields. This prevents details from
+one referral being saved against another original document.
+
+The patient registry reloads on navigation focus while preserving search and
+status filters; blur invalidates/aborts the previous request. Inbox open actions
+are scoped to the current focus period, so a delayed read acknowledgement
+cannot redirect the user after they leave the tab.
 
 ## PDF and attachment behavior
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { dateLabel, initials, releasedReports, STATUS_OPTIONS, text } from '../domain/patients';
 import { Brand, Button, Card, EmptyState, Icon, Loading, Message, Screen, StatusChip } from '../ui/components';
@@ -38,9 +39,10 @@ export default function PatientsScreen({ navigation }) {
       if (mounted.current && id === requestId.current && failure.name !== 'AbortError') setError(failure.message || 'Unable to load patients. Please try again.');
     } finally { if (mounted.current && id === requestId.current) { setLoading(false); setLoadingMore(false); } }
   }, [listPatients, query, recordPatients, status]);
-  // The effect synchronizes this registry with a new server query, including its loading state.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); return () => controller.current?.abort(); }, [load]);
+  useFocusEffect(useCallback(() => {
+    load();
+    return () => { requestId.current += 1; controller.current?.abort(); };
+  }, [load]));
   const name = text(session.profile?.name, 'Doctor').replace(/^Dr\.?\s+/i, '');
   const header = <View style={styles.headerContent}>
     <View style={styles.topbar}><Brand small /><Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => navigation.getParent()?.navigate('Account')} style={styles.avatar}><Text style={styles.avatarText}>{initials(name)}</Text></Pressable></View>

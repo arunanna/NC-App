@@ -1,3 +1,4 @@
+const {Buffer} = require('node:buffer');
 const {test, expect} = require('@playwright/test');
 test('clinician app keeps the core workflow compact without demo or profile editing', async ({page, baseURL}) => {
   const external = []; const errors = [];
@@ -51,5 +52,72 @@ test('clinician app keeps the core workflow compact without demo or profile edit
   await page.getByLabel('Age', {exact: true}).fill('21');
   await page.getByRole('button', {name: 'Save draft', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Synthetic New Patient', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Synthetic New Patient', exact: true})).toBeVisible();
   expect(external).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('inbox delayed acknowledgement is invalidated on blur', async ({page}) => {
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('tab', {name: /Inbox/}).last().click();
+  await page.evaluate(() => {globalThis.__deferInboxAck = true;});
+  await page.getByRole('button', {name: 'Open update for Demo Patient 001', exact: true}).click();
+  await page.waitForFunction(() => !!globalThis.__resolveInboxAck);
+  await page.getByRole('tab', {name: /Account/}).last().click();
+  await page.evaluate(() => {globalThis.__deferInboxAck = false; globalThis.__resolveInboxAck();});
+  await expect(page.getByRole('button', {name: 'Enable notifications', exact: true})).toBeVisible();
+  await page.getByRole('tab', {name: /Inbox/}).last().click();
+  await expect(page.getByRole('button', {name: 'Open update for Demo Patient 001', exact: true})).toBeEnabled();
+});
+
+test('replacement referral clears all previous details before saving B', async ({page}) => {
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'Register patient', exact: true}).click();
+  const choose = async name => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', {name: 'Choose referral', exact: true}).click();
+    await (await chooser).setFiles({name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic only')});
+  };
+  await page.getByLabel('Patient name', {exact: true}).fill('Manual first source');
+  await choose('synthetic-A.pdf');
+  await page.getByRole('button', {name: 'Read document', exact: true}).click();
+  await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Manual first source');
+  await page.getByLabel('Clinical question', {exact: true}).fill('Correction for A');
+  await choose('rejected.exe');
+  await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Manual first source');
+  await expect(page.getByLabel('Clinical question', {exact: true})).toHaveValue('Correction for A');
+  await expect(page.getByText('synthetic-A.pdf', {exact: true})).toBeVisible();
+  await choose('synthetic-B.pdf');
+  for (const name of ['Patient name', 'Age', 'Clinical question', 'Clinical document summary']) await expect(page.getByLabel(name, {exact: true})).toHaveValue('');
+  await expect(page.getByText(/Referral replaced. All patient details/)).toBeVisible();
+  await page.getByRole('button', {name: 'Read document', exact: true}).click();
+  await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Synthetic Patient B');
+  await page.getByRole('button', {name: 'Save draft', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Synthetic Patient B', exact: true})).toBeVisible();
+  await expect(page.getByText('Correction for A', {exact: true})).toHaveCount(0);
+});
+
+test('registry refreshes server changes on back and preserves search and status', async ({page}) => {
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByLabel('Search patient or MRN', {exact: true}).fill('SAMPLE-002');
+  await page.getByRole('button', {name: 'In Progress', exact: true}).click();
+  await page.getByRole('button', {name: 'Open Demo Patient 002', exact: true}).click();
+  await page.evaluate(() => globalThis.__updateSyntheticPatient({id: 'demo-002', name: 'Synthetic Changed 002', referringCentre: 'Synthetic refreshed centre'}));
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Synthetic Changed 002', exact: true})).toBeVisible();
+  await expect(page.getByText('Synthetic refreshed centre', {exact: true})).toBeVisible();
+  await expect(page.getByLabel('Search patient or MRN', {exact: true})).toHaveValue('SAMPLE-002');
+  await page.getByRole('button', {name: 'Open Synthetic Changed 002', exact: true}).click();
+  await page.evaluate(() => globalThis.__updateSyntheticPatient({id: 'demo-002', status: 'completed'}));
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await expect(page.getByText('No patients found', {exact: true})).toBeVisible();
 });
