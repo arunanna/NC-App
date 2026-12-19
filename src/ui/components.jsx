@@ -1,19 +1,52 @@
-import React from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, {createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef} from 'react';
+import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Platform, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { statusLabel } from '../domain/patients';
 import { useApp } from '../state/AppContext';
 import { colors, shadow } from './theme';
+
+const FieldFocusContext = createContext(null);
 
 export function Icon({ name, size = 20, color = colors.muted, ...props }) { return <Ionicons name={name} size={size} color={color} {...props} />; }
 export function Brand({ small = false }) { return <Image source={require('../../assets/neuroclarity-logo.png')} resizeMode="contain" accessibilityLabel="NeuroClarity" style={{ width: small ? 145 : 183, height: small ? 36 : 48 }} />; }
 
 export function Screen({ children, scroll = true, style, contentStyle, ...props }) {
-  const container = <View style={[styles.content, contentStyle]}>{children}</View>;
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef(null);
+  const viewportRef = useRef(null);
+  const scrollY = useRef(0);
+  const focusedInput = useRef(null);
+  const revealFocus = useCallback(() => {
+    if (Platform.OS === 'web') return;
+    const input = focusedInput.current;
+    const keyboard = Keyboard.metrics();
+    if (!input || !keyboard || input !== TextInput.State.currentlyFocusedInput()) return;
+    viewportRef.current?.measureInWindow((_x, viewportY, _width, viewportHeight) => {
+      input.measureInWindow((_left, inputY, _inputWidth, inputHeight) => {
+        if (input !== focusedInput.current || input !== TextInput.State.currentlyFocusedInput()) return;
+        const bottom = Math.min(viewportY + viewportHeight, keyboard.screenY) - 24;
+        const overlap = inputY + Math.min(inputHeight, Math.max(0, bottom - viewportY)) - bottom;
+        if (overlap > 0) scrollRef.current?.scrollTo({y: Math.max(0, scrollY.current + overlap), animated: true});
+      });
+    });
+  }, []);
+  const focusField = useCallback(input => {
+    focusedInput.current = input;
+    requestAnimationFrame(revealFocus);
+  }, [revealFocus]);
+  useEffect(() => {
+    const listener = Keyboard.addListener('keyboardDidShow', () => requestAnimationFrame(revealFocus));
+    return () => listener.remove();
+  }, [revealFocus]);
+  const container = <FieldFocusContext.Provider value={focusField}><View style={[styles.content, contentStyle]}>{children}</View></FieldFocusContext.Provider>;
   return <SafeAreaView style={[styles.screen, style]} edges={['left', 'right']}>
-    {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} {...props}>{container}</ScrollView>
+    <KeyboardAvoidingView style={{flex: 1}} keyboardVerticalOffset={insets.top} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <View ref={viewportRef} style={{flex: 1}} onLayout={() => requestAnimationFrame(revealFocus)}>
+    {scroll ? <ScrollView ref={scrollRef} onContentSizeChange={revealFocus} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} {...props} scrollEventThrottle={16} onScroll={event => {scrollY.current = event.nativeEvent.contentOffset.y; props.onScroll?.(event);}}>{container}</ScrollView>
       : <View style={[styles.scroll, { flex: 1 }]}>{container}</View>}
+    </View>
+    </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
@@ -34,11 +67,15 @@ export function Title({ children, style }) { return <Text accessibilityRole="hea
 export function Paragraph({ children, style, ...props }) { return <Text style={[styles.paragraph, style]} {...props}>{children}</Text>; }
 export function SectionTitle({ title, subtitle, aside }) { return <View style={styles.sectionHeader}><View style={{ flex: 1 }}><Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>{!!subtitle && <Paragraph style={{ fontSize: 12, marginTop: 4 }}>{subtitle}</Paragraph>}</View>{aside}</View>; }
 
-export function Field({ label, error, style, ...props }) { return <View style={[{ gap: 8 }, style]}>
-  <Text style={styles.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholderTextColor={colors.faint}
-    style={[styles.input, error && { borderColor: colors.red }]} {...props} />
+export const Field = React.forwardRef(function Field({ label, error, style, onFocus, onBlur, ...props }, ref) {
+  const inputRef = useRef(null);
+  const focusField = useContext(FieldFocusContext);
+  useImperativeHandle(ref, () => inputRef.current);
+  return <View style={[{ gap: 8 }, style]}>
+  <Text style={styles.fieldLabel}>{label}</Text><TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={colors.faint}
+    style={[styles.input, error && { borderColor: colors.red }]} {...props} onFocus={event => {focusField?.(inputRef.current); onFocus?.(event);}} onBlur={event => {focusField?.(null); onBlur?.(event);}} />
   {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
-</View>; }
+</View>; });
 
 export function StatusChip({ status }) {
   const palette = status === 'completed' ? [colors.greenLight, colors.green] : ['in-progress', 'report-generation-pending'].includes(status)

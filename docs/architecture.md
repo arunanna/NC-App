@@ -83,3 +83,19 @@ idempotency, PDF temporary-file lifecycle and auth/session races. Local Playwrig
 uses synthetic login/patients/inbox/registration and blocks external HTTP.
 Native builds verify compilation; physical PDF rendering, crash-relaunch cleanup,
 camera/provider uploads and push delivery need synthetic development-device QA.
+
+## Form and keyboard behavior
+
+Login and password reset trim surrounding email whitespace on blur and before
+submission; passwords remain unchanged. The email keyboard's Next action moves
+to Password. Shared screens resize above the keyboard with safe-area offsets.
+Fields notify their own screen of focus, and scrolling uses measured viewport
+and keyboard bounds so long registration forms remain usable without moving
+unrelated mounted screens. The native PDF password prompt has its own keyboard
+avoidance and scrollable controls inside the modal.
+
+Local Android checks on the Realme verified login, email trimming, patient
+search, registration focus, multiline clinical fields and access to Save draft
+using only the synthetic fixture harness. Browser checks cover compact phone
+and desktop layouts, including a short viewport. Physical iPhone keyboard and
+encrypted-PDF password behavior still need device verification.

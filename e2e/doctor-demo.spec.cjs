@@ -6,7 +6,10 @@ test('clinician app keeps the core workflow compact without demo or profile edit
   await page.goto('/');
   await expect(page.getByRole('heading', {name: 'Sign in', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Explore demo', exact: true})).toHaveCount(0);
-  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Email address', {exact: true}).fill('  fixture@example.invalid  ');
+  await page.getByLabel('Email address', {exact: true}).press('Enter');
+  await expect(page.getByLabel('Password', {exact: true})).toBeFocused();
+  await expect(page.getByLabel('Email address', {exact: true})).toHaveValue('fixture@example.invalid');
   await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Register patient', exact: true})).toBeVisible();
