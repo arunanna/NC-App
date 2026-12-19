@@ -2,10 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import Constants from 'expo-constants';
 import { onIdTokenChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, getDocFromServer, updateDoc } from 'firebase/firestore';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { resolveConfig } from '../domain/config';
-import { canOpenFile, isPatientAvailable, matchesPatient, profileAccess, profilePatch } from '../domain/patients';
-import { DEMO_PATIENTS, DEMO_PROFILE, DEMO_USER } from '../data/demo';
+import { canOpenFile, isPatientAvailable, profileAccess } from '../domain/patients';
+import {clearPreviewCache} from '../services/pdfCache';
+import {isPdfDocument} from '../domain/pdfPreview';
+import {uploadRegistrationSource, saveRegistration, extractRegistration} from '../domain/registration';
+import { sendPasswordReset } from '../services/passwordReset';
 import { ApiError, createApiClient, registryPath, validDownloadUrl } from '../services/api';
 import { getFirebase } from '../services/firebase';
 import { openDocument } from '../services/documents';
@@ -15,7 +18,7 @@ import { createPushManager, notificationTarget as targetFromNotification, refres
 import * as nativeNotifications from '../services/notifications';
 import {createLatestPatientReadGate, StalePatientReadError, withLogoutLock} from '../domain/asyncState';
 
-const AppContext = createContext(null);
+export const AppContext = createContext(null);
 const authMessage = error => {
   if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(error?.code)) return 'The email address or password is incorrect.';
   if (error?.code === 'auth/too-many-requests') return 'Too many attempts. Please wait before trying again.';
@@ -35,18 +38,20 @@ export function AppProvider({ children }) {
   const patientReadGate = useRef(createLatestPatientReadGate());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(null);
+  const [pdfPreview, setPdfPreview] = useState(null);
   const [pushStatus, setPushStatus] = useState({state: 'disabled', message: 'Enable alerts for patient status changes.'});
   const [notificationTarget, setNotificationTarget] = useState(null);
   const [patientUpdate, setPatientUpdate] = useState(null);
   const pendingNotification = useRef(null);
   const handledNotifications = useRef(new Set());
-  const [loadedPatients, setLoadedPatients] = useState([]);
+  const [, setLoadedPatients] = useState([]);
   const revision = useRef(0);
   const sessionRef = useRef(session);
   const commitSession = useCallback(value => { sessionRef.current = value; setSession(value); }, []);
 
   const clearSession = useCallback((message = '') => {
     revision.current += 1;
+    setPdfPreview(null);
     commitSession(null); setLoadedPatients([]); setNotificationTarget(null); setPatientUpdate(null); setPushStatus({state: 'disabled', message: 'Enable alerts for patient status changes.'}); setError(message); setVerifying(false);
   }, [commitSession]);
 
@@ -57,9 +62,9 @@ export function AppProvider({ children }) {
 
   const api = useCallback(async (path, options) => {
     if (!services) throw new ApiError('Please sign in again.', 401);
-    return createApiClient({ baseUrl: config.apiBaseUrl,
-      getUser: () => services.auth.currentUser, getSessionKey: () => revision.current, onUnauthorized: invalidate })(path, options);
-  }, [config.apiBaseUrl, invalidate, services]);
+    return createApiClient({ baseUrl: path === '/api/mobile/intake/extract' ? config.longRequestsBaseUrl || config.apiBaseUrl : config.apiBaseUrl,
+      getUser: () => services.auth.currentUser, getSessionKey: () => revision.current, onUnauthorized: invalidate, accessPath: '/api/mobile/session' })(path, options);
+  }, [config.apiBaseUrl, config.longRequestsBaseUrl, invalidate, services]);
 
   const pushManager = useMemo(() => createPushManager({getSession: () => sessionRef.current, api,
     native: {...nativeNotifications, register: requestPermission => nativeNotifications.register(config, requestPermission)},
@@ -70,10 +75,12 @@ export function AppProvider({ children }) {
     const version = ++revision.current;
     const previous = sessionRef.current;
     const sameUser = previous?.mode === 'live' && previous.user.uid === user?.uid;
-    if (!sameUser) setLoadedPatients([]);
+    if (!sameUser) {setLoadedPatients([]); setPdfPreview(null);}
     setVerifying(!sameUser); setError('');
-    if (!user) { clearSession(); return; }
     try {
+      if (!sameUser) await clearPreviewCache();
+      if (version !== revision.current) return;
+      if (!user) {clearSession(); return;}
       const snapshot = await getDocFromServer(doc(services.db, 'users', user.uid));
       if (version !== revision.current || services.auth.currentUser?.uid !== user.uid) return;
       const profile = snapshot.exists() ? snapshot.data() : null;
@@ -94,7 +101,7 @@ export function AppProvider({ children }) {
   }, [loadSession, services]);
 
   const refreshAccount = useCallback(async () => {
-    if (sessionRef.current?.mode === 'demo' || !services?.auth.currentUser) return;
+    if (!services?.auth.currentUser) return;
     const version = revision.current;
     const user = services.auth.currentUser;
     // Revalidate silently so native pickers can return to the same workspace.
@@ -125,13 +132,6 @@ export function AppProvider({ children }) {
     catch (failure) { throw new Error(authMessage(failure)); }
   };
 
-  const exploreDemo = async () => {
-    if (services?.auth.currentUser) await signOut(services.auth);
-    revision.current += 1;
-    const value = { mode: 'demo', user: DEMO_USER, profile: { ...DEMO_PROFILE }, access: 'approved', key: `demo-${revision.current}` };
-    commitSession(value); setVerifying(false); setError(''); setLoadedPatients(DEMO_PATIENTS);
-  };
-
   const logout = async () => {
     const captured = sessionRef.current;
     const wasLive = captured?.mode === 'live';
@@ -141,7 +141,8 @@ export function AppProvider({ children }) {
       cleanup: async () => {
         // This dedicated lock remains set even when loadSession finishes a
         // concurrent foreground verification and clears ordinary verifying.
-        setVerifying(true); setLoadedPatients([]); setPatientUpdate(null); setNotificationTarget(null); setNotice(null);
+        setVerifying(true); setPdfPreview(null); setLoadedPatients([]); setPatientUpdate(null); setNotificationTarget(null); setNotice(null);
+        await clearPreviewCache().catch(() => {});
         try {if (wasLive) await pushManager.disable({logout: true});}
         catch {message = 'Signed out. This device could not unregister notifications while offline; alerts contain no patient details.';}
       },
@@ -158,7 +159,6 @@ export function AppProvider({ children }) {
 
   const listPatients = useCallback(async (filters, signal) => {
     const version = revision.current;
-    if (sessionRef.current?.mode === 'demo') return { patients: DEMO_PATIENTS.filter(patient => matchesPatient(patient, filters.search, filters.status)), hasNext: false, nextCursor: null };
     if (!api || sessionRef.current?.access !== 'approved') throw new ApiError('Please sign in again.', 401);
     const result = await api(registryPath(filters), { signal });
     ensureCurrent(version);
@@ -173,10 +173,9 @@ export function AppProvider({ children }) {
     const version = revision.current;
     const user = sessionRef.current?.user;
     if (typeof id !== 'string' || !id || id.includes('/')) throw new ApiError('This patient is unavailable.', 404);
-    if (sessionRef.current?.mode === 'demo') return DEMO_PATIENTS.find(patient => patient.id === id) || null;
     if (!api || sessionRef.current?.access !== 'approved') throw new ApiError('Please sign in again.', 401);
     const isLatestRead = patientReadGate.current.begin(sessionRef.current.key, id);
-    await api('/api/storage-usage');
+    await api('/api/mobile/session');
     ensureCurrent(version);
     try {
       const snapshot = await getDocFromServer(doc(services.db, 'clients', sessionRef.current.user.uid, 'patients', id));
@@ -225,16 +224,18 @@ export function AppProvider({ children }) {
   const viewFile = useCallback(async (patient, file, download = false) => {
     const current = sessionRef.current; const version = revision.current;
     if (!current || !canOpenFile(patient, file.s3Key, current.user.uid)) throw new Error('This document is unavailable.');
-    if (current.mode === 'demo') {
-      setNotice({ title: 'Sample document', message: 'This is a synthetic demo case. Connected accounts can open and download their released reports and clinical documents here.' }); return;
-    }
     const fresh = await getPatient(patient.id);
     ensureCurrent(version);
     if (!canOpenFile(fresh, file.s3Key, current.user.uid)) throw new Error('This document is no longer available. Refresh the patient record.');
     const result = await api('/api/download-url', { method: 'POST', body: JSON.stringify({ key: file.s3Key,
       ...(download ? { downloadAs: file.fileName || file.name || 'document.pdf' } : {}) }) });
     ensureCurrent(version);
-    await openDocument(validDownloadUrl(result.presignedUrl, config.environment), file, download, () => ensureCurrent(version));
+    const url = validDownloadUrl(result.presignedUrl, config.environment);
+    if (!download && isPdfDocument(file)) {
+      setPdfPreview({url, file, sessionKey: current.key, patientId: patient.id});
+      return;
+    }
+    await openDocument(url, file, download, () => ensureCurrent(version));
   }, [api, config.environment, ensureCurrent, getPatient]);
 
   const attachFiles = useCallback(async (patientId, entries, onChange) => {
@@ -249,29 +250,44 @@ export function AppProvider({ children }) {
     return result;
   }, [api, ensureCurrent, getPatient]);
 
-  const saveProfile = async values => {
-    const current = sessionRef.current; const version = revision.current;
-    if (!current) throw new Error('Please sign in again.');
-    const patch = profilePatch(values);
-    if (!patch.name) throw new Error('Enter your full name.');
-    if (current.mode === 'live') {
-      await api('/api/storage-usage'); ensureCurrent(version);
-      await updateDoc(doc(services.db, 'users', current.user.uid), patch); ensureCurrent(version);
-    }
-    commitSession({ ...sessionRef.current, profile: { ...sessionRef.current.profile, ...patch } });
-  };
-
   const requestReset = async email => {
     if (!config.connected || !config.passwordResetUrl) throw new Error('Password reset is not configured for this build. Use the NeuroClarity website or contact support.');
-    let response;
-    try { response = await fetch(config.passwordResetUrl, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) }); }
-    catch { throw new Error('Unable to send the request. Check your connection and try again.'); }
-    if (!response.ok) throw new Error('The reset request could not be sent. Please try again.');
+    await sendPasswordReset({url: config.passwordResetUrl, email});
   };
 
+  const listInbox = useCallback(async (cursor, signal) => {
+    const version = revision.current;
+    const result = await api(`/api/mobile/notifications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, {signal});
+    ensureCurrent(version); return result;
+  }, [api, ensureCurrent]);
+  const markInboxRead = useCallback(async id => {
+    const version = revision.current;
+    const result = await api('/api/mobile/notifications', {method: 'PATCH', body: JSON.stringify({id, read: true})});
+    ensureCurrent(version); return result;
+  }, [api, ensureCurrent]);
+  const uploadReferral = useCallback(async (entry, onChange) => {
+    const version = revision.current; const current = sessionRef.current;
+    if (!current || current.access !== 'approved') throw new Error('Please sign in again.');
+    return uploadRegistrationSource({entry, uid: current.user.uid, api, putFile: putAttachment, ensureCurrent: () => ensureCurrent(version), onChange});
+  }, [api, ensureCurrent]);
+  const extractReferral = useCallback(async entry => {
+    const version = revision.current;
+    const result = await extractRegistration({entry, api}); ensureCurrent(version); return result;
+  }, [api, ensureCurrent]);
+  const createRegistration = useCallback(async attempt => {
+    const version = revision.current;
+    const result = await saveRegistration({attempt, api}); ensureCurrent(version); return result;
+  }, [api, ensureCurrent]);
+  const closePdfPreview = useCallback(() => setPdfPreview(null), []);
+  const assertPdfCurrent = useCallback(() => {
+    const current = sessionRef.current;
+    if (!pdfPreview || !current || current.access !== 'approved' || current.key !== pdfPreview.sessionKey) throw new Error('Your session changed.');
+  }, [pdfPreview]);
   const consumeNotification = useCallback(() => setNotificationTarget(null), []);
-  return <AppContext.Provider value={{ config, session, verifying: verifying || signingOut, error, servicesAvailable: !!services, signIn, exploreDemo, logout,
-    refreshAccount, listPatients, recordPatients, getPatient, viewFile, attachFiles, loadedPatients, saveProfile, requestReset,
+  return <AppContext.Provider value={{ config, session, verifying: verifying || signingOut, error, servicesAvailable: !!services, signIn, logout,
+    refreshAccount, listPatients, recordPatients, getPatient, viewFile, attachFiles, requestReset,
+    listInbox, markInboxRead, uploadReferral, extractReferral, createRegistration,
+    pdfPreview, closePdfPreview, assertPdfCurrent,
     patientUpdate, pushStatus, enablePush: () => pushManager.enable(), disablePush: () => pushManager.disable(), notificationTarget, consumeNotification,
     notice, showNotice: setNotice, dismissNotice: () => setNotice(null) }}>{children}</AppContext.Provider>;
 }

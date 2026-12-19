@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.name = 'ApiError'; this.status = status; }
 }
 
-export function createApiClient({ baseUrl, getUser, getSessionKey = () => getUser(), fetchImpl = fetch, onUnauthorized = () => {} }) {
+export function createApiClient({ baseUrl, getUser, getSessionKey = () => getUser(), fetchImpl = fetch, onUnauthorized = () => {}, accessPath = '/api/storage-usage' }) {
   return async function request(path, options = {}) {
     if (!path.startsWith('/api/') || path.includes('://')) throw new ApiError('Invalid API path');
     const user = getUser();
@@ -29,9 +29,20 @@ export function createApiClient({ baseUrl, getUser, getSessionKey = () => getUse
       throw error instanceof ApiError ? error : new ApiError('Unable to connect. Check your connection and try again.');
     }
     if (!isCurrent()) throw new ApiError('Your session has changed.', 401);
-    if ([401, 403].includes(response.status)) {
+    if (response.status === 401 || (response.status === 403 && path === accessPath)) {
       onUnauthorized();
       throw new ApiError('Your access could not be verified. Please sign in again.', response.status);
+    }
+    if (response.status === 403) {
+      // A forbidden action is not proof of a revoked account. Recheck the
+      // authoritative account gate before retaining the visible workspace.
+      try { await request(accessPath); }
+      catch (error) {
+        if (isCurrent() && ![401, 403].includes(error.status)) onUnauthorized();
+        throw error;
+      }
+      if (!isCurrent()) throw new ApiError('Your session has changed.', 401);
+      throw new ApiError('You do not have permission to perform this action.', 403);
     }
     const data = await response.json().catch(() => ({}));
     if (!isCurrent()) throw new ApiError('Your session has changed.', 401);

@@ -12,12 +12,12 @@ test('API sends bearer tokens and refreshes once after 401', async () => {
   assert.equal(calls[1].options.headers.Authorization, 'Bearer new');
   assert.equal(calls[0].options.redirect, 'error');
 });
-test('403 blocks access without retrying the request', async () => {
+test('403 rechecks account access and invalidates when the account gate also denies', async () => {
   let calls = 0; let invalidated = 0;
   const user = { uid: 'a', getIdToken: async () => 'token' };
   const api = createApiClient({ baseUrl: '', getUser: () => user, onUnauthorized: () => invalidated++, fetchImpl: async () => { calls++; return response(403); } });
   await assert.rejects(api('/api/patients'), error => error.status === 403);
-  assert.equal(calls, 1); assert.equal(invalidated, 1);
+  assert.equal(calls, 2); assert.equal(invalidated, 1);
 });
 test('two 401 responses invalidate the session after only one refresh', async () => {
   let calls = 0; let invalidated = 0; const user = { uid: 'a', getIdToken: async () => 'token' };
@@ -46,3 +46,41 @@ test('registry query preserves search/cursor and combines processing statuses th
   assert.equal(url.searchParams.get('status'), 'In Progress');
 });
 test('download URL validation fails closed', () => { assert.throws(() => validDownloadUrl('javascript:alert(1)', 'development')); assert.equal(validDownloadUrl('https://storage.example.invalid/report.pdf', 'development'), 'https://storage.example.invalid/report.pdf'); });
+
+test('action-specific 403 preserves an authorized account and never retries the mutation', async () => {
+  const paths = []; let invalidated = 0;
+  const user = {uid: 'a', getIdToken: async () => 'token'};
+  const api = createApiClient({baseUrl: '', getUser: () => user, onUnauthorized: () => invalidated++,
+    fetchImpl: async path => { paths.push(path); return response(path === '/api/storage-usage' ? 200 : 403); }});
+  await assert.rejects(api('/api/patients/p/documents', {method: 'POST', body: '{}'}),
+    error => error.status === 403 && /permission/.test(error.message));
+  assert.deepEqual(paths, ['/api/patients/p/documents', '/api/storage-usage']);
+  assert.equal(invalidated, 0);
+});
+test('account gate 403 invalidates directly without recursive verification', async () => {
+  let calls = 0; let invalidated = 0;
+  const user = {uid: 'a', getIdToken: async () => 'token'};
+  const api = createApiClient({baseUrl: '', getUser: () => user, onUnauthorized: () => invalidated++,
+    fetchImpl: async () => { calls++; return response(403); }});
+  await assert.rejects(api('/api/storage-usage'), error => error.status === 403);
+  assert.equal(calls, 1); assert.equal(invalidated, 1);
+});
+test('unavailable account recheck fails closed after a forbidden action', async () => {
+  let invalidated = 0;
+  const user = {uid: 'a', getIdToken: async () => 'token'};
+  const api = createApiClient({baseUrl: '', getUser: () => user, onUnauthorized: () => invalidated++,
+    fetchImpl: async path => response(path === '/api/storage-usage' ? 500 : 403)});
+  await assert.rejects(api('/api/patients/p/documents'));
+  assert.equal(invalidated, 1);
+});
+test('late account recheck cannot invalidate a replacement session', async () => {
+  let release; let generation = 1; let invalidated = 0;
+  const user = {uid: 'a', getIdToken: async () => 'token'};
+  const api = createApiClient({baseUrl: '', getUser: () => user, getSessionKey: () => generation,
+    onUnauthorized: () => invalidated++, fetchImpl: async path => path === '/api/storage-usage'
+      ? new Promise(resolve => {release = resolve;}) : response(403)});
+  const pending = api('/api/patients/p/documents');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  generation++; release(response(403));
+  await assert.rejects(pending); assert.equal(invalidated, 0);
+});

@@ -10,11 +10,11 @@ const DISABLED_KEY = 'nc-push-disabled-v1';
 const REVISION_KEY = 'nc-push-revision-v1';
 let revisionQueue = Promise.resolve();
 let installationQueue = Promise.resolve();
-function getOrCreateInstallation(token) {
+function getOrCreateInstallation() {
   const operation = installationQueue.catch(() => {}).then(async () => {
     let id = await installationId();
     if (!id) {
-      id = `expo-${token.replace(/^[^[]*\[|\]$/g, '')}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      id = `nc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
       await SecureStore.setItemAsync(INSTALLATION_KEY, id);
     }
     return id;
@@ -35,17 +35,17 @@ export const setDisabled = value => SecureStore.setItemAsync(DISABLED_KEY, value
 export async function register(config, requestPermission) {
   if (Constants.executionEnvironment === 'storeClient') throw new Error('Push notifications require the installed NeuroClarity build. They are unavailable in Expo Go.');
   if (!Device.isDevice) throw new Error('Use an installed build on a physical device to enable push notifications.');
-  if (!config.expoProjectId) throw new Error('Push setup is incomplete for this build. Configure the Expo project and rebuild the app.');
+  if (Platform.OS === 'ios' && !config.expoProjectId) throw new Error('iPhone push requires paid Apple Developer membership and APNs delivery setup. Android alerts use Firebase directly.');
   if (Platform.OS === 'android' && !config.pushAndroidConfigured) throw new Error('Android push setup is incomplete. Add the Firebase Android registration file and rebuild the app.');
   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('patient-status', {name: 'Patient status updates', importance: AndroidImportance.HIGH, lockscreenVisibility: AndroidNotificationVisibility.PRIVATE});
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && requestPermission && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
   if (!permission.granted) return null;
   let token;
-  try { token = (await Notifications.getExpoPushTokenAsync({projectId: config.expoProjectId})).data; }
+  try { token = Platform.OS === 'android' ? (await Notifications.getDevicePushTokenAsync()).data : (await Notifications.getExpoPushTokenAsync({projectId: config.expoProjectId})).data; }
   catch { throw new Error('Push registration failed. Check your connection and the native push credentials for this build, then retry.'); }
-  const id = await getOrCreateInstallation(token);
-  return {token, installationId: id, platform: Platform.OS};
+  const id = await getOrCreateInstallation();
+  return {token, installationId: id, platform: Platform.OS, provider: Platform.OS === 'android' ? 'fcm' : 'expo'};
 }
 export function watchNotifications({getUid, onOpen, onReceived, onToken}) {
   Notifications.setNotificationHandler({handleNotification: async notification => {

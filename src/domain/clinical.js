@@ -33,6 +33,9 @@ export function clinicalSections(patient) {
       ['Prior surgery details', patient.priorSurgeryDetails], ['Referring doctor', patient.physicianName || patient.referringPhysician],
     ] },
   ];
+  if (typeof patient.clinicalSummary === 'string' && patient.clinicalSummary.trim()) {
+    sections.unshift({ id: 'summary', title: 'Clinical Document Summary', icon: 'document-text-outline', fields: [['Summary', patient.clinicalSummary]] });
+  }
   // Unmarked legacy entries are treatment-plan snapshots, never actual surgeries.
   const surgeries = (Array.isArray(patient.surgeryHistory) ? patient.surgeryHistory : [])
     .filter(entry => entry?.recordType === 'surgery' && (text(entry.plannedSurgery, '') || text(entry.surgeryDate, ''))).slice(0, 5);
@@ -40,4 +43,16 @@ export function clinicalSections(patient) {
     ['Surgery date', entry.surgeryDate], ['Status', entry.status], ...PLAN_FIELDS.map(([label, key]) => [label, entry[key]]),
   ] }));
   return sections;
+}
+
+// Keep recorded canonical values, including zero and explicit negative answers.
+export function clinicalValue(value) {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) return value.map(clinicalValue).filter(Boolean).join(', ');
+  return text(value, '');
+}
+
+export function visibleClinicalSections(patient) {
+  return clinicalSections(patient).map(section => ({ ...section, fields: section.fields.filter(([, value]) => clinicalValue(value) !== '') }))
+    .sort((a, b) => Number(b.id === 'summary') - Number(a.id === 'summary') || Number(b.fields.length > 0) - Number(a.fields.length > 0));
 }

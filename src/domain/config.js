@@ -18,6 +18,7 @@ export function isSafeUrl(value, environment = 'development') {
 export function resolveConfig(input = {}) {
   const environment = input.environment || 'demo';
   const config = { ...EMPTY_CONFIG, environment, apiBaseUrl: String(input.apiBaseUrl || '').replace(/\/+$/, ''),
+    longRequestsBaseUrl: String(input.longRequestsBaseUrl || '').replace(/\/+$/, ''),
     expoProjectId: typeof input.expoProjectId === 'string' && /^[a-f0-9-]{36}$/i.test(input.expoProjectId) ? input.expoProjectId : '',
     pushAndroidConfigured: input.pushAndroidConfigured === true,
     passwordResetUrl: String(input.passwordResetUrl || ''), firebase: { ...EMPTY_CONFIG.firebase, ...input.firebase } };
@@ -26,6 +27,7 @@ export function resolveConfig(input = {}) {
   if (environment === 'production' && input.productionBuild !== true) return { ...config, connected: false, error: 'Production requires an explicitly authorized release build.' };
   if (!isSafeUrl(config.apiBaseUrl, environment)) return { ...config, connected: false, error: 'Set a valid HTTPS development API URL in config/local.json.' };
   if (Object.values(config.firebase).some(value => typeof value !== 'string' || !value.trim())) return { ...config, connected: false, error: 'Complete the public Firebase configuration in config/local.json.' };
+  if (config.longRequestsBaseUrl && !isSafeUrl(config.longRequestsBaseUrl, environment)) return {...config, connected: false, error: 'Set a valid HTTPS document-reading service URL.'};
   if (config.passwordResetUrl && !isSafeUrl(config.passwordResetUrl, environment)) return { ...config, connected: false, error: 'The password-reset function URL must use HTTPS.' };
   return { ...config, connected: true, error: null };
 }

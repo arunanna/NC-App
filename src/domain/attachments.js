@@ -1,8 +1,9 @@
 import { ownsFile } from './patients.js';
 import { isSafeUrl } from './config.js';
 
-// Keep these contracts in sync with the web uploadClient/documentTypes modules.
-export const DOCUMENT_TYPES = [['clinical-profile', 'Clinical profile'], ['veeg', 'Video-EEG'], ['referral', 'Referral'], ['clinical-report', 'Clinical report'], ['other', 'Other']];
+// Doctor uploads exclude admin-only clinical reports. Keep other contracts in
+// sync with the web uploadClient/documentTypes modules.
+export const DOCUMENT_TYPES = [['clinical-profile', 'Clinical profile'], ['veeg', 'Video-EEG'], ['referral', 'Referral'], ['other', 'Other']];
 export const DOCUMENT_MIME = {pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', txt: 'text/plain', csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp'};
 export function validateAttachment(file) {
   const name = typeof file?.name === 'string' ? file.name.trim() : '';
@@ -23,6 +24,7 @@ export async function uploadAttachments({patientId, uid, entries, existingCount 
   if (existingCount + unattached.filter(entry => !existingKeys.includes(entry.uploaded?.s3Key)).length > 50) throw new Error('A patient can have at most 50 documents.');
   for (const entry of unattached) {
     validateAttachment(entry);
+    if (entry.type === 'clinical-report') throw new Error('Only admins can attach clinical reports. Choose another document category.');
     if (!DOCUMENT_TYPES.some(([value]) => value === entry.type)) throw new Error('Choose a document category for every attachment.');
   }
   for (const entry of unattached) {

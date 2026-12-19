@@ -48,3 +48,10 @@ test('ownership and stale sessions stop before uploading/finalizing', async () =
     api: async path => {if (path !== '/api/upload-url') finalized++; return presign('f');}, putFile: async () => {current = false;}}));
   assert.equal(put, 0); assert.equal(finalized, 0);
 });
+
+test('admin-only clinical-report category is rejected before any upload traffic', async () => {
+  let calls = 0;
+  await assert.rejects(uploadAttachments({patientId: 'p', uid: 'u', entries: [{...file(), type: 'clinical-report'}],
+    ensureCurrent() {}, api: async () => {calls++;}, putFile: async () => {calls++;}}), /Only admins/);
+  assert.equal(calls, 0);
+});

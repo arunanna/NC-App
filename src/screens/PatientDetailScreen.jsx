@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { dateLabel, documents, releasedReports, statusLabel, text } from '../domain/patients';
-import { clinicalSections } from '../domain/clinical';
+import { dateLabel, documents, finalReport, releasedReports, statusLabel, text } from '../domain/patients';
+import { analysisOptionLabel } from '../domain/analysisOptions';
+import { clinicalValue, visibleClinicalSections } from '../domain/clinical';
 import { Button, Card, EmptyState, Eyebrow, Icon, Loading, Message, Paragraph, Screen, SectionTitle, StatusChip, Title } from '../ui/components';
 import { colors } from '../ui/theme';
 import AttachmentPicker from '../components/AttachmentPicker';
 import {patientFromNotification} from '../domain/push';
 
-function ValueRow({ label, value }) { return <View style={styles.valueRow}><Text style={styles.valueLabel}>{label}</Text><Text style={styles.valueText}>{text(value, 'Not recorded')}</Text></View>; }
-function ClinicalCard({ title, icon, fields }) { return <Card style={styles.clinicalCard}><View style={styles.clinicalHeading}><Icon name={icon} size={18} color={colors.goldDark} /><Text accessibilityRole="header" style={styles.clinicalTitle}>{title}</Text></View>{fields.map(([label, value]) => <ValueRow key={label} label={label} value={value} />)}</Card>; }
+function ValueRow({ label, value }) { return <View style={styles.valueRow}><Text style={styles.valueLabel}>{label}</Text><Text style={styles.valueText}>{clinicalValue(value)}</Text></View>; }
+function ClinicalCard({ id, title, icon, fields }) {
+  const [expanded, setExpanded] = useState(id === 'summary');
+  return <Card style={styles.clinicalCard}><Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={title} onPress={() => setExpanded(value => !value)} style={[styles.clinicalHeading, { paddingVertical: 12 }]}><Icon name={icon} size={18} color={colors.goldDark} /><Text style={[styles.clinicalTitle, { flex: 1 }]}>{title}</Text><Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={18} /></Pressable>{expanded && (fields.length ? fields.map(([label, value]) => <ValueRow key={label} label={label} value={value} />) : <Paragraph>No information recorded</Paragraph>)}</Card>;
+}
 
-function FileCard({ patient, file, report = false }) {
+function FileCard({ patient, file, report = false, latest = false }) {
   const { viewFile, showNotice } = useApp();
   const [busy, setBusy] = useState('');
   const active = useRef(true);
@@ -22,8 +26,9 @@ function FileCard({ patient, file, report = false }) {
     catch (failure) { if (active.current) showNotice({ title: 'Document unavailable', message: failure.message || 'Please try again.' }); }
     finally { if (active.current) setBusy(''); }
   };
-  return <Card style={styles.fileCard}>
-    <View style={styles.fileTop}><View style={styles.fileIcon}><Icon name="document-text-outline" color={colors.goldDark} size={24} /></View><View style={{ flex: 1, gap: 4 }}><Text style={styles.fileName}>{text(file.name || file.fileName, report ? 'Report' : 'Clinical document')}</Text><Text style={styles.fileMeta}>{report ? file.source === 'mdt' ? 'EPIC / MDT report' : 'Released report' : ({ 'clinical-profile': 'Clinical profile', 'clinical-report': 'Clinical report', veeg: 'Video-EEG document', referral: 'Referral' }[file.type] || 'Clinical document')}{file.createdAt || file.uploadedAt ? ` · ${dateLabel(file.createdAt || file.uploadedAt)}` : ''}</Text></View></View>
+  return <Card style={[styles.fileCard, latest && { borderColor: colors.gold, borderWidth: 2 } ]}>
+    {latest && <Eyebrow>Latest approved analysis report</Eyebrow>}
+    <View style={styles.fileTop}><View style={styles.fileIcon}><Icon name="document-text-outline" color={colors.goldDark} size={24} /></View><View style={{ flex: 1, gap: 4 }}><Text style={styles.fileName}>{text(file.name || file.fileName, report ? 'Report' : 'Clinical document')}</Text><Text style={styles.fileMeta}>{report ? file.type === 'clinical-report' ? 'Uploaded clinical report' : file.source === 'mdt' ? 'EPIC / MDT report' : file.source === 'report-builder' ? 'Approved analysis report' : 'Released report' : ({ 'clinical-profile': 'Clinical profile', 'clinical-report': 'Clinical report', veeg: 'Video-EEG document', referral: 'Referral' }[file.type] || 'Clinical document')}{file.createdAt || file.uploadedAt ? ` · ${dateLabel(file.createdAt || file.uploadedAt)}` : ''}</Text></View></View>
     {!!file.pdfPassword && report && <View style={styles.password}><Icon name="lock-closed-outline" size={13} color={colors.goldDark} /><Text selectable style={styles.passwordText}>PDF password: {text(file.pdfPassword)}</Text></View>}
     <View style={styles.fileActions}><Button title="Open" icon="open-outline" variant="secondary" style={{ flex: 1 }} busy={busy === 'open'} disabled={!!busy} onPress={() => open(false)} /><Button title="Save" icon="download-outline" variant="secondary" style={{ flex: 1 }} busy={busy === 'save'} disabled={!!busy} onPress={() => open(true)} /></View>
   </Card>;
@@ -31,15 +36,17 @@ function FileCard({ patient, file, report = false }) {
 
 function Overview({ patient }) {
   const step = ['saved', 'pending', 'in-progress', 'completed'].indexOf(patient.status === 'report-generation-pending' ? 'in-progress' : patient.status);
+  const sections = visibleClinicalSections(patient);
   return <>
+    {sections.filter(section => section.id === 'summary').map(section => <ClinicalCard key={`${patient.id}-${section.id}`} {...section} />)}
     <Card style={{ gap: 17 }}><SectionTitle title="Case progress" /><View style={styles.progressSteps}>{['Saved', 'Submitted', 'Processing', 'Completed'].map((label, index) => <View key={label} style={styles.progressItem}><View style={[styles.progressDot, index <= step && { backgroundColor: colors.gold, borderColor: colors.gold }]}>{index < step && <Icon name="checkmark" color="#FFF" size={11} />}</View><Text style={[styles.progressLabel, index <= step && { color: colors.ink }]}>{label}</Text>{index < 3 && <View style={[styles.progressLine, index < step && { backgroundColor: colors.gold }]} />}</View>)}</View>
       {patient.status === 'on-hold' && <Message tone="info">This case is on hold. Contact the NeuroClarity team for the next step.</Message>}
-      <ValueRow label="Analyses requested" value={patient.analysesRequested} />
+      <ValueRow label="Analyses requested" value={Array.isArray(patient.analysesRequested) ? patient.analysesRequested.map(analysisOptionLabel) : analysisOptionLabel(patient.analysesRequested)} />
       <ValueRow label="Registered" value={dateLabel(patient.createdAt)} />
       {!!patient.submittedAt && <ValueRow label="Submitted" value={dateLabel(patient.submittedAt)} />}
       {!!patient.completedAt && <ValueRow label="Completed" value={dateLabel(patient.completedAt)} />}
     </Card>
-    {clinicalSections(patient).map(section => <ClinicalCard key={section.id} {...section} />)}
+    {sections.filter(section => section.id !== 'summary').map(section => <ClinicalCard key={`${patient.id}-${section.id}`} {...section} />)}
   </>;
 }
 
@@ -67,7 +74,8 @@ export default function PatientDetailScreen({ route, navigation }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPatient(result.patient); setLoading(false); setError('');
   }, [patientUpdate, patientId, session]);
-  const reports = releasedReports(patient); const docs = documents(patient);
+  const latest = finalReport(patient);
+  const reports = releasedReports(patient).sort((a, b) => Number(b === latest) - Number(a === latest)); const docs = documents(patient);
   return <Screen refreshControl={<RefreshControl refreshing={loading && !!patient} onRefresh={() => load({retain: true})} tintColor={colors.gold} />}>
     <View style={styles.topbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to patients" onPress={() => navigation.goBack()} style={styles.back}><Icon name="arrow-back" size={20} color={colors.ink} /><Text style={styles.backText}>Patients</Text></Pressable><Eyebrow>Patient workspace</Eyebrow></View>
     {!!error && !!patient && <Message>{error}</Message>}
@@ -75,8 +83,8 @@ export default function PatientDetailScreen({ route, navigation }) {
       <View style={styles.patientHero}><View style={styles.patientHeading}><View style={{ flex: 1, gap: 8 }}><Eyebrow>{text(patient.episodeId, 'Patient record')}</Eyebrow><Title style={{ fontSize: 28 }}>{text(patient.name, 'Unnamed patient')}</Title><Paragraph>{text(patient.mrn || patient.hospitalId, 'No MRN')}  ·  {text(patient.age)} years  ·  {text(patient.sex)}</Paragraph></View><View style={styles.heroIcon}><Icon name="person-outline" color={colors.goldDark} size={29} /></View></View><View style={styles.heroFooter}><StatusChip status={patient.status} /><Text style={styles.centre}>{text(patient.referringCentre, 'Centre not recorded')}</Text></View></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>{[['Overview', null], ['Reports', reports.length], ['Documents', docs.length]].map(([label, count]) => <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: tab === label }} onPress={() => setTab(label)} style={[styles.tab, tab === label && styles.activeTab]}><Text style={[styles.tabText, tab === label && { color: colors.ink }]}>{label}</Text>{count !== null && <View style={[styles.tabCount, tab === label && { backgroundColor: colors.goldLight }]}><Text style={styles.tabCountText}>{count}</Text></View>}</Pressable>)}</ScrollView>
       {tab === 'Overview' ? <Overview patient={patient} /> : tab === 'Reports' ? <>
-        <SectionTitle title="Reports" subtitle="Released reports available for this patient" />
-        {reports.length ? reports.map((file, i) => <FileCard key={`${file.s3Key}-${i}`} patient={patient} file={file} report />) : <EmptyState icon="document-text-outline" title="No released reports yet" message={patient.status === 'completed' ? 'This case is marked completed. A released report is not available.' : `Current status: ${statusLabel(patient.status)}. Reports will appear here when released.`} />}
+        <SectionTitle title="Reports" subtitle="Released reports and uploaded clinical reports" />
+        {reports.length ? reports.map((file, i) => <FileCard key={`${file.s3Key}-${i}`} patient={patient} file={file} report latest={file === latest} />) : <EmptyState icon="document-text-outline" title="No released reports yet" message={patient.status === 'completed' ? 'This case is marked completed. A released report is not available.' : `Current status: ${statusLabel(patient.status)}. Reports will appear here when released.`} />}
       </> : <><AttachmentPicker key={patient.id} patient={patient} onUploaded={() => load({retain: true})} /><SectionTitle title="Clinical documents" subtitle="Documents attached to this patient record" />{docs.length ? docs.map((file, i) => <FileCard key={`${file.s3Key}-${i}`} patient={patient} file={file} />) : <EmptyState title="No clinical documents" message="Choose files or take a photo to attach clinical documents." />}</>}
       <View style={styles.readOnly}><Icon name="shield-checkmark-outline" size={14} /><Text style={styles.readOnlyText}>Clinical information is read-only in this app.</Text></View>
     </>}

@@ -12,7 +12,9 @@ const report = (id, source = 'report-builder') => ({ name: source === 'mdt' ? 'E
 
 export const DEMO_PATIENTS = [
   { ...base, id: 'demo-001', name: 'Demo Patient 001', mrn: 'SAMPLE-001', age: 32, sex: 'Female', episodeId: 'NC-DEMO-001',
-    status: 'completed', diagnosis: 'Focal epilepsy evaluation', createdAt: '2026-11-16T10:00:00.000Z', completedAt: '2026-11-17T09:00:00.000Z',
+    status: 'completed', diagnosis: 'Focal epilepsy evaluation',
+    clinicalSummary: 'Synthetic document summary: background findings and conference history for interface preview.',
+    analysesRequested: ['Integrated Full Report', 'Lesion Deduction (MELD, Deep FCD, SWANe)', 'Cortex Fusion (PET+MRI Fusion)', 'Cortex Metrix (Volumetric Analysis)', 'NAM – PET (PET Asymmetric Index)'], createdAt: '2026-11-16T10:00:00.000Z', completedAt: '2026-11-17T09:00:00.000Z',
     seizureOnsetAge: 14, epilepsyDuration: 18, auraDescription: 'Sample clinical history for interface preview.', semiologyType: 'Focal impaired awareness',
     seizureSemiology: ['Behavioural arrest', 'Automatisms'], presumedLateralisation: 'Left', interictalEEG: 'Sample temporal epileptiform discharges.',
     ictalEEGOnset: 'Left temporal', eegMonitoringType: ['Video EEG'], asms: [{ drugName: 'Sample medication', dose: '100 mg', duration: 'Synthetic entry' }],
@@ -23,7 +25,9 @@ export const DEMO_PATIENTS = [
     surgeryHistory: [{ recordType: 'surgery', id: 'demo-surgery-1', plannedSurgery: 'Synthetic procedure example', surgeryDate: '2025-01-14', status: 'Completed' }],
     finalReportKey: 'clients/demo-clinician/reports/demo-001.pdf', finalReportId: 'report-demo-001', pdfs: [report('demo-001')],
     additionalFiles: [{ name: 'Clinical summary', fileName: 'sample-clinical-summary.pdf', type: 'clinical-profile', size: 148000,
-      s3Key: 'clients/demo-clinician/documents/clinical-summary.pdf', uploadedAt: '2026-11-16T10:00:00.000Z' }] },
+      s3Key: 'clients/demo-clinician/documents/clinical-summary.pdf', uploadedAt: '2026-11-16T10:00:00.000Z' },
+      { name: 'Uploaded sample clinical report', fileName: 'sample-uploaded-report.pdf', type: 'clinical-report', size: 12000,
+        s3Key: 'clients/demo-clinician/documents/uploaded-report.pdf', uploadedAt: '2026-11-16T10:00:00.000Z' }] },
   { ...base, id: 'demo-002', name: 'Demo Patient 002', mrn: 'SAMPLE-002', age: 26, sex: 'Male', episodeId: 'NC-DEMO-002',
     status: 'in-progress', createdAt: '2026-11-15T08:30:00.000Z', startedAt: '2026-11-16T08:30:00.000Z', seizureOnsetAge: 11,
     clinicalQuestion: 'Review the submitted imaging alongside the clinical history.', interictalEEG: 'Sample EEG findings recorded for preview.' },

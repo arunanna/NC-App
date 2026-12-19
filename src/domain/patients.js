@@ -33,16 +33,25 @@ export function finalReport(patient) {
 export function releasedReports(patient) {
   if (!isPatientAvailable(patient)) return [];
   const pdfs = (Array.isArray(patient.pdfs) ? patient.pdfs : []).filter(pdf => pdf && typeof pdf.s3Key === 'string' && pdf.s3Key);
-  if (patient.status !== 'completed') return pdfs.filter(pdf => pdf.source === 'mdt');
+  const uploaded = uploadedReports(patient);
+  if (patient.status !== 'completed') return [...pdfs.filter(pdf => pdf.source === 'mdt'), ...uploaded];
   const final = finalReport(patient);
-  return pdfs.filter(pdf => pdf.source !== 'report-builder' || pdf.s3Key === final?.s3Key);
+  return [...pdfs.filter(pdf => pdf.source !== 'report-builder' || pdf.s3Key === final?.s3Key), ...uploaded];
 }
 
-export function documents(patient) {
+function attachments(patient) {
   if (!isPatientAvailable(patient)) return [];
   return (Array.isArray(patient.additionalFiles) ? patient.additionalFiles : [])
     .filter(file => file && typeof file.s3Key === 'string' && file.s3Key
       && !/\.(?:zip|dcm|dicom|nii(?:\.gz)?|nrrd|mha|mhd|gz)$/i.test(file.fileName || file.name || file.s3Key));
+}
+
+export function uploadedReports(patient) {
+  return attachments(patient).filter(file => file.type === 'clinical-report');
+}
+
+export function documents(patient) {
+  return attachments(patient).filter(file => file.type !== 'clinical-report');
 }
 
 export function matchesPatient(patient, search = '', status = 'all') {

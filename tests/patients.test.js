@@ -62,3 +62,17 @@ test('malformed legacy clinical values render safe text including age zero', () 
   assert.equal(text(['Focal', { invalid: true }, 'Temporal']), 'Focal, Temporal');
   assert.equal(statusLabel('report-generation-pending'), 'In Progress');
 });
+
+test('uploaded clinical reports are grouped as reports with ownership and deletion gates', () => {
+  const report = { type: 'clinical-report', s3Key: 'clients/doctor/uploads/report.pdf' };
+  const document = { type: 'referral', s3Key: 'clients/doctor/uploads/referral.pdf' };
+  for (const status of ['saved', 'pending', 'on-hold', 'in-progress', 'completed']) {
+    const record = { ...patient, status, additionalFiles: [report, document] };
+    assert.equal(releasedReports(record).includes(report), true);
+    assert.deepEqual(documents(record), [document]);
+    assert.equal(canOpenFile(record, report.s3Key, 'doctor'), true);
+    assert.equal(canOpenFile(record, report.s3Key, 'other'), false);
+    assert.equal(canOpenFile({ ...record, deletionState: 'pending' }, report.s3Key, 'doctor'), false);
+    assert.equal(canOpenFile(record, draft.s3Key, 'doctor'), false);
+  }
+});

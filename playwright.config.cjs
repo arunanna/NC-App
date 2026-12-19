@@ -14,7 +14,7 @@ module.exports = defineConfig({
   ],
   webServer: {
     command: `npm start -- --host localhost --port ${port}`,
-    env: { CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_OFFLINE: '1' },
+    env: { EXPO_PUBLIC_E2E: '1', CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_OFFLINE: '1' },
     url: baseURL, reuseExistingServer: !process.env.CI, timeout: 120000,
   },
 });

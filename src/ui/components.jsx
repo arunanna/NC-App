@@ -53,11 +53,6 @@ export function EmptyState({ icon = 'folder-open-outline', title, message, actio
 </Card>; }
 export function Loading({ label = 'Loading…' }) { return <View style={styles.loading}><ActivityIndicator color={colors.gold} /><Paragraph>{label}</Paragraph></View>; }
 
-export function DemoBanner() {
-  const { session } = useApp();
-  return session?.mode === 'demo' ? <View style={styles.demoBanner}><Icon name="flask-outline" size={14} color={colors.goldDark} /><Text style={styles.demoText}>Demo · sample data</Text></View> : null;
-}
-
 export function NoticeModal() {
   const { notice, dismissNotice } = useApp();
   return <Modal visible={!!notice} transparent animationType="fade" onRequestClose={dismissNotice}>
@@ -83,7 +78,6 @@ const styles = StyleSheet.create({
   dot: { width: 5, height: 5, borderRadius: 3 }, message: { flexDirection: 'row', alignItems: 'flex-start', padding: 13, borderRadius: 10, gap: 8 }, messageText: { flex: 1, fontSize: 12, lineHeight: 19 },
   empty: { paddingVertical: 35, alignItems: 'center', gap: 12 }, emptyIcon: { width: 52, height: 52, borderRadius: 15, backgroundColor: colors.goldLight, alignItems: 'center', justifyContent: 'center' },
   loading: { alignItems: 'center', justifyContent: 'center', padding: 45, gap: 12 },
-  demoBanner: { paddingVertical: 7, flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.goldLight, borderBottomWidth: 1, borderBottomColor: '#E8DCBE' },
-  demoText: { color: colors.goldDark, fontSize: 10, fontWeight: '600', letterSpacing: 0.4 }, overlay: { flex: 1, backgroundColor: '#1E302D66', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  overlay: { flex: 1, backgroundColor: '#1E302D66', alignItems: 'center', justifyContent: 'center', padding: 24 },
   modal: { width: '100%', maxWidth: 410, gap: 17, padding: 26 },
 });

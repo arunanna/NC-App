@@ -7,13 +7,12 @@ import {Button, Card, Message, Paragraph, SectionTitle} from '../ui/components';
 import {colors} from '../ui/theme';
 
 export default function AttachmentPicker({patient, onUploaded}) {
-  const {session, attachFiles, showNotice} = useApp();
+  const {session, attachFiles} = useApp();
   const [entries, setEntries] = useState([]); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [progress, setProgress] = useState('');
   const files = useRef([]); const mounted = useRef(true); const sessionKey = useRef(session.key);
   const setFiles = value => { files.current = value; setEntries([...value]); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; files.current.forEach(entry => { entry.cancelled = true; if (entry.cancelUpload) entry.cancelUpload(); cleanupAttachment(entry); }); }; }, []);
   const pick = async source => {
-    if (session.mode === 'demo') { showNotice({title: 'Sample attachment', message: 'In a connected account, choose files or photograph a document, select its category and upload it to this patient. Demo cases never upload files.'}); return; }
     setBusy(true); setError('');
     try {
       const picked = await pickAttachments(source);
