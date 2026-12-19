@@ -1,4 +1,4 @@
-import React, {createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef} from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Platform, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -67,13 +67,16 @@ export function Title({ children, style }) { return <Text accessibilityRole="hea
 export function Paragraph({ children, style, ...props }) { return <Text style={[styles.paragraph, style]} {...props}>{children}</Text>; }
 export function SectionTitle({ title, subtitle, aside }) { return <View style={styles.sectionHeader}><View style={{ flex: 1 }}><Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>{!!subtitle && <Paragraph style={{ fontSize: 12, marginTop: 4 }}>{subtitle}</Paragraph>}</View>{aside}</View>; }
 
-export const Field = React.forwardRef(function Field({ label, error, style, onFocus, onBlur, ...props }, ref) {
+export const Field = React.forwardRef(function Field({ label, error, style, onFocus, onBlur, secureTextEntry = false, ...props }, ref) {
   const inputRef = useRef(null);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const focusField = useContext(FieldFocusContext);
   useImperativeHandle(ref, () => inputRef.current);
   return <View style={[{ gap: 8 }, style]}>
-  <Text style={styles.fieldLabel}>{label}</Text><TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={colors.faint}
-    style={[styles.input, error && { borderColor: colors.red }]} {...props} onFocus={event => {focusField?.(inputRef.current); onFocus?.(event);}} onBlur={event => {focusField?.(null); onBlur?.(event);}} />
+  <Text style={styles.fieldLabel}>{label}</Text><View style={{position: 'relative'}}><TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={colors.faint}
+    style={[styles.input, error && { borderColor: colors.red }, secureTextEntry && {paddingRight: 54}]} {...props} secureTextEntry={secureTextEntry && !passwordVisible} onFocus={event => {focusField?.(inputRef.current); onFocus?.(event);}} onBlur={event => {focusField?.(null); onBlur?.(event);}} />
+    {secureTextEntry && <Pressable accessibilityRole="button" accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'} disabled={props.editable === false} onPress={() => setPasswordVisible(value => !value)} style={{position: 'absolute', right: 2, top: 0, bottom: 0, width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center'}}><Icon name={passwordVisible ? 'eye-off-outline' : 'eye-outline'} size={22} /></Pressable>}
+  </View>
   {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
 </View>; });
 

@@ -88,7 +88,9 @@ camera/provider uploads and push delivery need synthetic development-device QA.
 
 Login and password reset trim surrounding email whitespace on blur and before
 submission; passwords remain unchanged. The email keyboard's Next action moves
-to Password. Shared screens resize above the keyboard with safe-area offsets.
+to Password. Password fields start masked and provide an accessible eye icon to
+show or hide the unchanged value, including the native PDF password prompt.
+Shared screens resize above the keyboard with safe-area offsets.
 Fields notify their own screen of focus, and scrolling uses measured viewport
 and keyboard bounds so long registration forms remain usable without moving
 unrelated mounted screens. The native PDF password prompt has its own keyboard
