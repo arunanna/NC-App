@@ -9,7 +9,7 @@ and web keep search above the list. There is no bottom tab bar.
 Included: compact sign-in/reset; searchable/status-filtered patient registry;
 compact demographics and a two-line clinical summary above Inputs/Outputs
 tabs; full clinical details in a separate sheet; categorized PDF, image and
-video uploads; a gallery with PDF first pages and directly tappable photo/video thumbnails;
+video uploads; a gallery with PDF first pages and directly tappable file previews and filenames;
 swipeable full-screen viewing with photo pan, pinch/double-tap zoom, Fit reset,
 and separate top Share and Save actions;
 released analysis and EPIC reports; in-app PDF reading with
@@ -26,6 +26,51 @@ WhatsApp/phone/email, and sign-out. Unsaved edits survive a visit to Settings.
 Push notification preferences are not shown. NC Studio and raw imaging remain
 website workflows.
 
+App loading states use a branded brain image with a gentle pulse. The animation
+respects Reduce Motion and pauses while the app is inactive. Inbox initial load,
+pull-to-refresh and pagination have separate indicators, so opening Notifications
+shows only one loader. Pull-to-refresh retains the platform's native gesture
+indicator.
+
+Returning Home from Profile, Notifications or a patient keeps the current list
+and refreshes it in the background. The same applies when the focused Home
+screen returns to the foreground. Loaded pages and filters stay in place;
+new/changed cards receive a brief gold highlight and gentle fade, respecting
+Reduce Motion. An unchanged response does not animate the list. Failed background
+refreshes keep the visible data with a retry notice. Only the first cold load uses
+the full brain loader. Status tabs reuse cached results immediately, or derive
+them from the matching All patients snapshot while the server revalidates.
+Unknown results use a quiet updating message instead of a full-screen spinner.
+
+Each status tab shows its verified account-wide total from the same endpoint as
+the website. Totals are independent of loaded pages and search text; an
+unavailable count displays a dash. The initial request loads 20 newest patients.
+**Load more patients** appends the next cursor-based page, preserving the list.
+Up to 12 search/status views are retained in memory for the current workspace;
+sign-out/account changes discard them. Patient data is not persisted locally.
+
+Tapping a patient moves the card's name into the detail screen's top-left back
+button while MRN, age, sex, centre and status move into their matching positions
+in the demographics card. Going back reverses the coordinated animation into the
+same card in the preserved list. Reduce Motion skips the travel animation. The
+handoff is transient presentation state, with only the patient ID in navigation
+params. On iOS, a completed rightward edge swipe uses the same return animation;
+Uncommitted/cancelled swipes keep the detail screen in place, without a second native pop.
+On the first visit, the demographics already loaded for the card appear
+immediately, with the brain loader below while the remaining details load.
+Reopening a patient shows the previous details immediately and refreshes quietly
+in the background. Memory holds up to 20 detail records and 200 card summaries
+for the current signed-in workspace; account/access changes and sign-out clear
+them. No patient cache is saved to disk. Every opening still performs the existing
+authorized server read; unavailable records are removed. File previews and report
+passwords wait for this read, and file actions retain their fresh ownership and
+release checks. A failed refresh keeps the previous details with an inline retry.
+
+Every input card, including photos and videos, has a direct **Share / save**
+action on mobile (**Download** on web). It opens the system share sheet for the
+authorized original, including available save destinations. Photo/video galleries
+retain their separate Share and Save actions.
+
 Update password asks for old, new and confirmation values, reauthenticates the
 current account and applies Firebase's password policy. Forgotten-password
 recovery remains available before sign-in. Main actions use full-width bottom
@@ -39,17 +84,17 @@ attachments can be saved with manual details. Name and age are required.
 
 ## Configure and run
 
-Use the existing public `config/local.json` registration for the intended
-Firebase environment. Keep only public Firebase client values and service URLs;
-never add Admin SDK, AWS, service-account or model credentials. Production
-requires `environment: "production"` and `NC_MOBILE_PRODUCTION_BUILD=1`.
-The Firebase project must match the API origin. `longRequestsBaseUrl` supplies
-the direct SSR HTTPS base for longer document-reading requests.
-Profile photos use the same Firebase Storage bucket as web. Set the public
-`firebase.storageBucket` name, or use the matching validated Android client
-registration's `project_info.storage_bucket`. A missing bucket disables photo
-uploading without blocking sign-in. No storage rules or backend changes are
-required; existing owner/approval checks remain authoritative.
+Settings displays the bundled app version and build number. Version comes from
+`package.json`; `config/build.json` supplies the shared Android/iOS build number.
+
+Local commands always select **development**, using the same `nc-web-dev`
+Firebase Auth, patient data and APIs as the development website. Sign in with
+your existing development account; production credentials/accounts belong to
+the separate `neuroclarity-web` project. Existing approval, exact email and
+patient ownership checks still apply.
+Profile photos use the matching Firebase Storage bucket supplied by each
+environment. No storage rules or backend changes are required; existing
+owner/approval checks remain authoritative.
 
 ```
 npm start
@@ -57,9 +102,65 @@ npm run android
 npm run ios
 ```
 
+`npm run web`, `npm run android:apk` and the normal export checks also use
+development. An optimized/internal test APK still uses development services.
+Expo's `NODE_ENV=production` bundling mode does not select production data.
+The emulator reaches a local backend through `http://10.0.2.2:<port>`; the iOS
+simulator can use `http://localhost:<port>` when explicitly configured.
+
+Production is selected only when deliberately requested:
+
+```
+npm run start:prod
+npm run android:prod
+npm run ios:prod
+```
+
+Stop the existing Metro server before switching environments, then rebuild with
+`android:prod` / `ios:prod` (or `android` / `ios` to return to development).
+Native Expo configuration is embedded in the installed binary; changing Metro
+alone cannot replace it. `start:prod` starts Metro for an already built production
+native app. A bundle/native environment mismatch blocks all connections and asks
+for a rebuild. These commands can access real production services; use
+them only for an explicitly requested production run. Firebase sign-ins are
+stored separately by project, so switching does not reuse a development session
+as a production session. There is no environment switch inside the app.
+
+Store releases always use the production EAS profile:
+
+```
+npm run release:android
+npm run release:ios
+```
+
+These commands need EAS CLI, the intended Expo project and platform signing
+credentials. They build for store distribution; they do not submit to stores or
+deploy the backend. `npm run export:production` only checks production native
+bundling locally. The production profile rejects a development environment.
+
+`config/environments.json` contains only the two websites' public Firebase
+client registrations and public service URLs. `longRequestsBaseUrl` uses the
+matching direct SSR HTTPS origin for long document-reading requests. Optional
+machine/build-specific settings live in ignored `config/local.json`; see
+`config/local.example.json`. Put overrides under `environments.development` or
+`environments.production`, with shared public `expoOwner` / `expoProjectId` at
+the top level. The previous flat development file still works and is never
+used as production configuration. Keep only public values here; never add
+Admin SDK, AWS, service-account, model or login credentials. The commands skip
+dotenv files. Mismatched Firebase projects, buckets and service URLs fail before
+launch rather than crossing environments.
+
+For EAS builds, provide any required public local overrides in the build input
+(ignored files are not uploaded automatically). Do not include private/server
+credentials. The public defaults alone configure Firebase login and APIs;
+Expo project linking and platform signing remain build prerequisites.
+
 Android push uses native FCM and needs the intended Firebase Android client
 registration via `androidGoogleServicesFile`, plus the backend FCM sender setup.
-No Expo account is required for Android delivery. iOS remote push needs paid
+Use a separate `androidGoogleServicesFile` per environment; the development
+registration is never reused for production. Missing production registration
+leaves Android push unconfigured. No Expo account is required for Android
+delivery. iOS remote push needs paid
 Apple Developer/APNs setup; local Personal Team builds can test other features.
 Do not call push “enabled” until device registration succeeds.
 

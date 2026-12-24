@@ -1,6 +1,6 @@
 {
   "name": "neuroclarity-mobile",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "main": "index.js",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -32,16 +32,22 @@
     "react-native-web": "^0.21.4"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
-    "web": "expo start --web",
+    "start": "node scripts/expo.mjs development start",
+    "android": "node scripts/expo.mjs development run:android",
+    "ios": "node scripts/expo.mjs development run:ios",
+    "web": "node scripts/expo.mjs development start --web",
+    "start:prod": "node scripts/expo.mjs production start",
+    "android:prod": "node scripts/expo.mjs production run:android",
+    "ios:prod": "node scripts/expo.mjs production run:ios",
     "test": "node --test tests/*.test.js",
     "lint": "eslint .",
-    "export:web": "expo export --platform web --output-dir dist/web",
-    "export:native": "expo export --platform android --platform ios --output-dir dist/native",
+    "export:web": "node scripts/expo.mjs development export --platform web --output-dir dist/web",
+    "export:native": "node scripts/expo.mjs development export --platform android --platform ios --output-dir dist/native",
+    "export:production": "node scripts/expo.mjs production export --platform android --platform ios --output-dir dist/production",
     "test:e2e": "playwright test",
-    "android:apk": "node scripts/build-android.mjs"
+    "android:apk": "node scripts/build-android.mjs",
+    "release:android": "eas build --profile production --platform android",
+    "release:ios": "eas build --profile production --platform ios"
   },
   "private": true,
   "devDependencies": {

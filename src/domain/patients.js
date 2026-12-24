@@ -15,7 +15,7 @@ export function text(value, fallback = '—') {
 }
 
 export function statusLabel(status) {
-  if (status === 'report-generation-pending') return 'In Progress';
+  if (['report-generation-pending', 'completed-awaiting-payment'].includes(status)) return 'In Progress';
   return STATUS_OPTIONS.find(option => option.value === status)?.label || 'Status unavailable';
 }
 
@@ -64,7 +64,7 @@ export function matchesPatient(patient, search = '', status = 'all') {
   if (!isPatientAvailable(patient)) return false;
   const query = search.trim().toLowerCase();
   if (query && ![patient.name, patient.mrn, patient.hospitalId].some(value => text(value, '').toLowerCase().includes(query))) return false;
-  return status === 'all' || patient.status === status || (status === 'in-progress' && patient.status === 'report-generation-pending');
+  return status === 'all' || patient.status === status || (status === 'in-progress' && ['report-generation-pending', 'completed-awaiting-payment'].includes(patient.status));
 }
 
 export function ownsFile(key, uid) {

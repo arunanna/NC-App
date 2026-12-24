@@ -1,4 +1,5 @@
 import { isSafeUrl } from '../domain/config.js';
+import {REGISTRY_PAGE_SIZE} from '../domain/registry.js';
 
 export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.name = 'ApiError'; this.status = status; }
@@ -53,7 +54,7 @@ export function createApiClient({ baseUrl, getUser, getSessionKey = () => getUse
 
 export function registryPath({ search = '', status = 'all', cursor } = {}) {
   const params = new URLSearchParams({ search, status: status === 'in-progress' ? 'In Progress' : status,
-    pageSize: '20', sortField: 'date', sortOrder: 'desc' });
+    pageSize: String(REGISTRY_PAGE_SIZE), sortField: 'date', sortOrder: 'desc' });
   if (cursor) params.set('cursor', cursor);
   return `/api/patients?${params}`;
 }

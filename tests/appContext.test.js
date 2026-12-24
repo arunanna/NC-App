@@ -9,6 +9,9 @@ import * as attachments from '../src/domain/attachments.js';
 import * as asyncState from '../src/domain/asyncState.js';
 import * as profile from '../src/domain/profile.js';
 import * as passwords from '../src/domain/password.js';
+import {resolveConfig} from '../src/domain/config.js';
+import * as registry from '../src/domain/registry.js';
+import * as patientCache from '../src/domain/patientCache.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -16,7 +19,7 @@ const deferred = () => {let resolve; const promise = new Promise(done => {resolv
 const response = (status = 200, data = {}) => ({status, ok: status >= 200 && status < 300, json: async () => data});
 
 async function setup(t, options = {}) {
-  let observer; let provider; let signedOut = 0; let foreground;
+  let observer; let provider; let signedOut = 0; let foreground; let firebaseInitializations = 0;
   const profiles = new Map(); const calls = []; const tokenCalls = []; const passwordCalls = [];
   const auth = {currentUser: null};
   const emit = user => {auth.currentUser = user; observer(user);};
@@ -29,7 +32,7 @@ async function setup(t, options = {}) {
   const a = user();
   provider = mountProvider(root, {
     'react-native': {AppState: {addEventListener: (_event, callback) => {foreground = callback; return {remove() {}};}}},
-    'expo-constants': {expoConfig: {extra: {mobile: {}}}},
+    'expo-constants': {expoConfig: {extra: {mobile: options.nativeConfig || {}}}},
     'firebase/auth': {
       onIdTokenChanged: (_auth, callback) => {observer = callback; return () => {};},
       signInWithEmailAndPassword: async () => {},
@@ -42,7 +45,9 @@ async function setup(t, options = {}) {
       if (name.startsWith('users/')) return {exists: () => true, data: () => profiles.get(name.slice(6))};
       return options.patientRead?.(name) || {exists: () => true, data: () => ({name: 'Synthetic', status: 'saved'})};
     }},
-    '../domain/config': {resolveConfig: () => ({connected: true, apiBaseUrl: 'https://api.example.invalid', environment: 'production', firebase: {storageBucket: 'synthetic-dev.firebasestorage.app'}})},
+    '../domain/config': {resolveConfig: options.resolveConfig || (() => ({connected: true, apiBaseUrl: 'https://api.example.invalid', environment: 'production', firebase: {storageBucket: 'synthetic-dev.firebasestorage.app'}}))},
+    '../domain/registry': registry,
+    '../domain/patientCache': patientCache,
     '../domain/patients': patients,
     '../domain/profile': profile,
     '../domain/password': passwords,
@@ -53,7 +58,7 @@ async function setup(t, options = {}) {
     '../services/api': {...apiModule, createApiClient: config => apiModule.createApiClient({...config, fetchImpl: async (url, init) => {
       calls.push({url, init}); return options.fetch?.(url, init, calls.length) || response(200, {patients: []});
     }})},
-    '../services/firebase': {getFirebase: () => ({app: {}, auth, db: {}})},
+    '../services/firebase': {getFirebase: () => {firebaseInitializations++; return {app: {}, auth, db: {}};}},
     '../services/profilePhotoUpload': {saveProfilePhoto: async args => {
       if (options.savePhoto) return options.savePhoto(args);
       const url = 'https://storage.example.invalid/synthetic-avatar.png';
@@ -76,10 +81,21 @@ async function setup(t, options = {}) {
   });
   const flush = async () => {await tick(); provider.render(); await tick(); provider.render();};
   t.after(() => provider.unmount());
-  emit(a); await flush();
-  assert.equal(provider.value.session.access, 'approved');
-  return {provider, a, user, profiles, calls, passwordCalls, tokenCalls, emit, flush, foreground: () => foreground('active'), signedOut: () => signedOut};
+  if (!options.skipSignIn) {emit(a); await flush(); assert.equal(provider.value.session.access, 'approved');}
+  return {provider, a, user, profiles, calls, passwordCalls, tokenCalls, emit, flush, foreground: () => foreground('active'), signedOut: () => signedOut, firebaseInitializations: () => firebaseInitializations};
 }
+
+test('a local bundle with an old production binary never initializes Firebase or reads patient data', async t => {
+  const harness = await setup(t, {skipSignIn: true, resolveConfig, nativeConfig: {
+    environment: 'production', productionBuild: true, apiBaseUrl: 'https://synthetic-prod.example.invalid',
+    firebase: {apiKey: 'synthetic-key', projectId: 'synthetic-prod', appId: 'synthetic-app', authDomain: 'synthetic-prod.example.invalid'},
+  }});
+  assert.equal(harness.firebaseInitializations(), 0);
+  assert.equal(harness.provider.value.servicesAvailable, false);
+  assert.equal(harness.provider.value.session, null);
+  assert.equal(harness.calls.length, 0);
+  assert.match(harness.provider.value.config.error, /Rebuild the app for development/);
+});
 
 test('provider allows a 401 retry when token renewal notifies the same approved user', async t => {
   const harness = await setup(t, {fetch: (_url, _init, call) => response(call === 1 ? 401 : 200, {patients: []})});
@@ -92,6 +108,26 @@ test('provider allows a 401 retry when token renewal notifies the same approved 
   await harness.flush();
   assert.equal(harness.provider.value.session.key, key);
   assert.equal(harness.signedOut(), 0);
+});
+
+test('patient totals use the existing authorized registry endpoint, independently of loaded rows', async t => {
+  const harness = await setup(t, {fetch: () => response(200, {centres: ['Synthetic Centre'], statusCounts: {all: 42, Completed: 20, 'In Progress': 12, Pending: 0, 'On Hold': 2, 'Yet to Submit': 8}})});
+  const counts = await harness.provider.value.getPatientCounts();
+  assert.equal(counts.all, 42);
+  assert.equal(counts.completed, 20);
+  assert.equal(harness.calls[0].url, 'https://api.example.invalid/api/patients/centres');
+  assert.equal(harness.calls[0].init.headers.Authorization, 'Bearer synthetic-token');
+  assert.equal(counts.centres, undefined);
+});
+
+test('patient totals from an old account cannot be returned to a replacement session', async t => {
+  const pending = deferred();
+  const harness = await setup(t, {fetch: () => pending.promise});
+  const counts = harness.provider.value.getPatientCounts();
+  await tick(); harness.emit(harness.user('synthetic-b')); await harness.flush();
+  pending.resolve(response(200, {statusCounts: {all: 99}}));
+  await assert.rejects(counts, error => error.status === 401);
+  assert.equal(harness.provider.value.session.user.uid, 'synthetic-b');
 });
 
 test('foreground account revalidation does not discard a same-workspace response', async t => {
@@ -286,6 +322,52 @@ test('a Firestore patient read survives routine same-user token revalidation', a
   await tick(); harness.emit(harness.a); await harness.flush();
   pending.resolve({id: 'synthetic-p', exists: () => true, data: () => ({name: 'Synthetic', status: 'saved'})});
   assert.equal((await reading).id, 'synthetic-p');
+});
+
+test('detail previews are scoped snapshots and never replace fresh authorized patient reads', async t => {
+  let reads = 0; let available = true;
+  const harness = await setup(t, {patientRead: () => {reads++; return {id: 'p', exists: () => available, data: () => ({name: 'Synthetic record', status: 'saved', clinicalSummary: `Synthetic version ${reads}`})};}});
+  const key = harness.provider.value.session.key;
+  harness.provider.value.recordPatients([{id: 'p', name: 'Synthetic card', age: 31, clinicalSummary: 'Not a full record'}], key);
+  assert.equal(harness.provider.value.getPatientPreview('p').patient, null);
+  assert.equal(harness.provider.value.getPatientPreview('p').summary.age, 31);
+  await harness.provider.value.getPatient('p');
+  assert.equal(harness.provider.value.getPatientPreview('p').patient.clinicalSummary, 'Synthetic version 1');
+  harness.emit(harness.a); await harness.flush();
+  assert.equal(harness.provider.value.getPatientPreview('p').patient.clinicalSummary, 'Synthetic version 1');
+  await harness.provider.value.getPatient('p');
+  assert.equal(reads, 2);
+  assert.equal(harness.calls.filter(call => call.url.endsWith('/api/mobile/session')).length, 2);
+  assert.equal(harness.provider.value.getPatientPreview('p').patient.clinicalSummary, 'Synthetic version 2');
+  available = false;
+  assert.equal(await harness.provider.value.getPatient('p'), null);
+  assert.equal(harness.provider.value.getPatientPreview('p'), null);
+});
+
+test('a late detail read cannot seed a replacement account cache', async t => {
+  const pending = deferred();
+  const harness = await setup(t, {patientRead: () => pending.promise});
+  const oldKey = harness.provider.value.session.key;
+  harness.provider.value.recordPatients([{id: 'p', name: 'Synthetic A'}], oldKey);
+  const reading = harness.provider.value.getPatient('p').catch(error => error);
+  await tick(); harness.emit(harness.user('synthetic-b')); await harness.flush();
+  pending.resolve({id: 'p', exists: () => true, data: () => ({name: 'Synthetic old record'})});
+  await reading;
+  harness.provider.value.recordPatients([{id: 'p', name: 'Late registry'}], oldKey);
+  assert.equal(harness.provider.value.getPatientPreview('p'), null);
+});
+
+test('approval revocation and logout discard previously opened details', async t => {
+  for (const logout of [false, true]) {
+    const harness = await setup(t, {patientRead: () => ({id: 'p', exists: () => true, data: () => ({name: 'Synthetic record', status: 'saved'})})});
+    await harness.provider.value.getPatient('p');
+    assert.ok(harness.provider.value.getPatientPreview('p').patient);
+    if (logout) await harness.provider.value.logout();
+    else {harness.profiles.get(harness.a.uid).approvalStatus = 'declined'; harness.emit(harness.a);}
+    await harness.flush();
+    assert.equal(harness.provider.value.getPatientPreview('p'), null);
+    if (!logout) {harness.profiles.get(harness.a.uid).approvalStatus = 'approved'; harness.emit(harness.a); await harness.flush(); assert.equal(harness.provider.value.getPatientPreview('p'), null);}
+  }
 });
 
 test('referral upload survives normal renewal but stops on approval revocation', async t => {

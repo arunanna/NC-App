@@ -16,6 +16,16 @@ test('production requires explicit build authorization and HTTPS', () => {
   assert.equal(resolveConfig({ ...connected, environment: 'production', productionBuild: true }).connected, true);
   assert.equal(resolveConfig({ ...connected, environment: 'production', productionBuild: true, apiBaseUrl: 'http://localhost:3000' }).connected, false);
 });
+test('a development bundle cannot connect using a previously installed production native config', () => {
+  const config = resolveConfig({...connected, environment: 'production', productionBuild: true}, 'development');
+  assert.equal(config.connected, false);
+  assert.match(config.error, /Rebuild the app for development/);
+  assert.equal(resolveConfig(connected, 'development').connected, true);
+});
+test('production requires both its native configuration and its matching bundle', () => {
+  assert.equal(resolveConfig(connected, 'production').connected, false);
+  assert.equal(resolveConfig({...connected, environment: 'production', productionBuild: true}, 'production').connected, true);
+});
 test('document URLs reject scripts, credentials and arbitrary plain HTTP', () => {
   for (const url of ['javascript:alert(1)', 'file:///private/data', 'http://untrusted.invalid', 'https://user:pass@example.invalid', 'not a URL']) assert.equal(isSafeUrl(url), false);
   assert.equal(isSafeUrl('http://localhost:3000', 'development'), true);

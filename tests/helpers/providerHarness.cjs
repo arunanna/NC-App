@@ -43,7 +43,7 @@ function mountProvider(root, modules) {
     if (name === 'react') return react;
     if (Object.hasOwn(modules, name)) return modules[name];
     throw new Error(`Unexpected provider dependency: ${name}`);
-  }, console, Date, Map, Set, Object, JSON, AbortController});
+  }, process: {env: {EXPO_PUBLIC_NC_MOBILE_ENV: 'development'}}, console, Date, Map, Set, Object, JSON, AbortController});
   function render() {
     cursor = 0; effects = [];
     value = module.exports.AppProvider({children: null}).value;

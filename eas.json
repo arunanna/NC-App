@@ -1,6 +1,19 @@
 {
   "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
   "build": {
-    "development": { "distribution": "internal", "android": { "buildType": "apk" }, "ios": { "simulator": false } }
+    "development": {
+      "distribution": "internal",
+      "environment": "development",
+      "env": { "NC_MOBILE_ENV": "development", "EXPO_PUBLIC_NC_MOBILE_ENV": "development", "NC_MOBILE_PRODUCTION_BUILD": "0", "EXPO_NO_DOTENV": "1", "EXPO_PUBLIC_E2E": "0" },
+      "android": { "buildType": "apk" },
+      "ios": { "simulator": false }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "env": { "NC_MOBILE_ENV": "production", "EXPO_PUBLIC_NC_MOBILE_ENV": "production", "NC_MOBILE_PRODUCTION_BUILD": "1", "EXPO_NO_DOTENV": "1", "EXPO_PUBLIC_E2E": "0" },
+      "android": { "buildType": "app-bundle" },
+      "ios": { "simulator": false }
+    }
   }
 }

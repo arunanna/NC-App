@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const env = { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1' };
+const env = { ...process.env, NC_MOBILE_ENV: 'development', EXPO_PUBLIC_NC_MOBILE_ENV: 'development', NC_MOBILE_PRODUCTION_BUILD: '0', EXPO_NO_DOTENV: '1', EXPO_PUBLIC_E2E: '0', CI: '1', EXPO_NO_TELEMETRY: '1' };
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
   if (result.error) throw result.error;

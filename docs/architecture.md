@@ -2,11 +2,115 @@
 
 The app owns mobile presentation, Firebase client authentication and adapters.
 The shared web/Firebase repo owns APIs, rules, workflow transitions and storage.
+
+## Environment selection
+
+`config/environments.json` holds only public Firebase client registrations and
+API/reset/direct-SSR URLs for development (`nc-web-dev`) and production
+(`neuroclarity-web`), matching the website projects. Local npm run/start/web and
+export commands pin development through `scripts/expo.mjs`; bundler optimization
+and `NODE_ENV` do not choose a data environment. Explicit `*:prod` commands or
+the production EAS store profile select production and authorize its runtime
+configuration. The production release profile cannot select development or the
+synthetic fixture entry. This configuration does not deploy or submit anything.
+
+`config/environments.cjs` selects one profile, merges only whitelisted public
+overrides from ignored `config/local.json`, and rejects cross-environment
+Firebase project/auth-domain/app/bucket settings and API/reset/direct-SSR URLs.
+Legacy flat development overrides apply only to development. New local files
+can hold `environments.development` and `environments.production`; Expo project
+linking is shared through public `expoOwner` and `expoProjectId`. Production
+never inherits a development Android push registration. Normal scripts disable
+dotenv loading. EAS build inputs must supply required ignored public build
+settings separately; private credentials are never Expo extras.
+
+Firebase app names and persisted Auth keys already include the Firebase project,
+which separates saved development and production sign-ins. Native Expo config is
+embedded at build time, so switching requires restarting Metro and rebuilding
+the native app. The bundle's `EXPO_PUBLIC_NC_MOBILE_ENV` must match the embedded
+environment before any Firebase service is initialized; an old production
+binary connected to a normal local Metro cannot contact production. No auth,
+ownership, email-binding or report-release gate
+is bypassed. Local development uses development accounts and owned development
+patients; connected QA remains limited to synthetic records and development
+credentials. Production services are not exercised by automated checks.
+
+## Application structure
+
 Navigation uses a root stack for Patients (registry/detail/registration), Inbox
 and Account, with Settings opened from Profile. The registry has fixed top-right notification and profile icons
 and a full-width bottom registration button. iOS search is docked above that
 button with keyboard avoidance and bottom safe-area spacing; Android/web search
 remains above the list. Inbox and Account return to the preserved patient stack.
+Patients keeps its last successful registry snapshot in the mounted workspace
+while focus/foreground requests revalidate it. Background reads never clear the
+list or show an initial loader. Search/status changes have their own result key
+and cannot display results from a different query. Refresh revalidates the loaded
+page range and permits bounded extra pages for inserted rows; it does not merge
+removed cached records back into authoritative results. The same abort signal
+and latest-request check cover every page, and a partial/failed response cannot
+replace the existing snapshot. Account/access changes still invalidate the
+workspace through its session key; registry state is not persisted or shared
+between accounts. New or visibly changed cards briefly highlight in gold and
+fade in, with Reduce Motion respected. Identical card summaries do not animate.
+The screen retains up to 12 query/status snapshots in a local memory map. A tab
+can immediately reuse its own snapshot or a matching All snapshot filtered by
+status. Derived results from an incomplete All page remain explicitly partial
+until the selected status is fetched; an empty partial view cannot claim that no
+patients exist. No cross-query/account results or fabricated totals are used.
+GET `/api/patients/centres` supplies the existing owner-scoped `statusCounts`,
+normalized into the mobile status keys after the current-session check. Counters
+are account-wide, independent of search or pagination; missing totals remain
+unknown. Registry pages remain 20 rows with opaque date-descending cursors.
+
+`PatientNameTransitionProvider` lives inside the keyed workspace navigator and
+retains temporary identity fragments and measured source/target rectangles. Its
+overlay moves the name to the detail back button and the MRN/age/sex row, centre
+and status into the demographics card over one coordinated 420 ms native
+transform animation. `PatientIdentity` supplies shared presentation fragments;
+source/destination typography and row labels crossfade as they travel, without
+animating native layout. Back actions reverse the transition into the mounted card, remeasured
+after the preserved list regains focus; missing, offscreen or renamed cards skip
+or cancel the return animation. `usePreventRemove` captures header and system
+Back actions before redispatching the original action. A transparent native window
+keeps the name above native-stack surfaces. Patient details disable UIKit's own
+interactive pop and recognize a rightward single-finger edge swipe in the screen
+responder. A committed swipe dispatches the same Back action from unchanged
+screen coordinates; an uncommitted, reversed or cancelled swipe leaves details untouched.
+The responder ignores vertical scrolling, inner horizontal controls and multitouch,
+and is inactive while a detail modal/PDF reader is open. This avoids UIKit moving
+the screen before the shared transition measures it. The overlay's
+back hit area/hardware Back remain
+usable during the handoff. Reduce Motion, native screen readers, failed measurements,
+backgrounding and early navigation cancel it safely. Only visible, matching
+fragments travel; changed demographics discard the decorative handoff and show
+the fresh values. Identity fragments are not placed in route params or persisted.
+A successful server read supplies the final header; unavailable or renamed
+records discard the preview. The detail
+record's existing fresh authorization/ownership and report-release checks remain
+authoritative.
+
+`AppProvider` keeps an in-memory cache of 200 allowlisted demographic summaries
+and 20 recently used full detail snapshots. Only current-session registry results
+seed summaries; only successful authorized `getPatient` reads seed full details.
+Fresh registry name/status fields override older detail demographics. The first
+detail visit renders known demographics above the remaining-data brain loader;
+repeat visits render cached details while a new server read runs without a page
+loader or pull-to-refresh indicator. The latter is reserved for manual refresh.
+Cache snapshots are presentation only: automatic file previews and report
+passwords wait for the fresh detail read, while explicit file/upload actions keep
+their existing fresh authorization, ownership and release checks. A null/deleted
+record evicts both snapshots and removes the displayed record; a network failure
+retains the snapshot with an inline retry. Latest-read/session guards still
+prevent older reads or notification races from replacing newer results. Cache
+scope follows the approved account's workspace key and UID, clears synchronously
+on logout/access/account changes, and never persists to disk. Late writes from
+previous sessions are ignored.
+
+The synthetic harness can use `EXPO_PUBLIC_E2E_SIGNED_IN=1` for
+native visual QA; this only selects its in-memory synthetic session and is
+excluded from normal/release entry points.
+
 Profile has a compact editable form for the same allowlisted fields as web:
 `name`, `phoneNumber`, `designation`, `department` (Speciality), `hospitalName`
 and `branch` (City). Save trims/bounds the values, requires a name, refreshes the
@@ -151,8 +255,17 @@ sheet (including Save to Files) after an authorized download and removes the
 temporary file after dismissal. Browser builds download the original file.
 Clinical details are available above either file tab. NC Studio and raw imaging remain outside mobile scope.
 
-File galleries use a virtualized grid with All/PDFs/Photos/Videos filters. The
-Videos filter uses full-width thumbnails. Tapping a photo or video thumbnail
+File galleries use a virtualized grid with All/PDFs/Photos/Videos filters. One
+file-opening press target covers each preview/placeholder and its filename;
+read-only thumbnail surfaces do not intercept native PDF/video touches. Failed
+and not-yet-loaded previews retain the same open action. Opening feedback uses
+the brain loader, and download/share remains a separate action on every file
+card, including input photos and videos. The mobile card action uses the system
+share sheet (and its available save destinations); gallery actions additionally
+provide direct Photos/Gallery saving. All actions
+continue through the existing fresh ownership and release checks. Settings
+shows the configured version/build number to identify installed builds.
+The Videos filter uses full-width thumbnails. Tapping a photo or video thumbnail
 opens its full-screen gallery without an extra expand/open button. Photos
 page horizontally through the patient's photos and start at the tapped item;
 a counter and filename track the selected file. Photos support 1–5x pinch

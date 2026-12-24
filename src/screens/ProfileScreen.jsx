@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Image, Keyboard, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Image, Keyboard, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {useApp} from '../state/AppContext';
 import {initials, PROFILE_FIELDS, profilePatch, text} from '../domain/patients';
@@ -7,6 +7,7 @@ import {Button, Card, Field, Icon, Message, Screen, Title} from '../ui/component
 import {colors} from '../ui/theme';
 import {formatStorageBytes, profilePhotoUrl, storageSummary, validateProfileDetails} from '../domain/profile';
 import {pickProfilePhoto} from '../services/profilePhoto';
+import BrainLoader from '../ui/BrainLoader';
 
 function StorageSummary() {
   const {getStorageUsage} = useApp();
@@ -26,7 +27,7 @@ function StorageSummary() {
   const {data} = state;
   return <Card testID="storage-usage" style={styles.storageCard}>
     <View style={styles.storageRow}><Icon name="cloud-outline" size={16} color={colors.muted} /><Text style={styles.storageLabel}>Storage</Text>
-      {state.loading ? <View style={styles.storageLoading}><ActivityIndicator color={colors.gold} size="small" /><Text style={styles.storageMuted}>Loading…</Text></View>
+      {state.loading ? <View style={styles.storageLoading}><BrainLoader size={20} label="Loading storage usage" /><Text style={styles.storageMuted}>Loading…</Text></View>
         : state.error ? <><Text style={styles.storageMuted}>Storage unavailable.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry storage usage" onPress={load} style={styles.storageRetry}><Icon name="refresh-outline" size={18} color={colors.goldDark} /></Pressable></>
           : <><Text style={styles.storageValue}>{formatStorageBytes(data.usedBytes) + ' / ' + formatStorageBytes(data.quotaBytes)}</Text>{!!data.storagePlanName && <Text style={styles.planText}>{data.storagePlanName}</Text>}</>}
     </View>
@@ -83,7 +84,7 @@ export default function ProfileScreen({navigation}) {
 
     <Card testID="profile-identity" style={styles.identity}>
       <Pressable accessibilityRole="button" accessibilityLabel="Upload profile photo" accessibilityState={{disabled: !editable, busy: photoBusy}} disabled={!editable} onPress={changePhoto} style={({pressed}) => [styles.photoAction, pressed && styles.pressed]}>
-        <View style={styles.avatar}>{photoBusy ? <ActivityIndicator color={colors.goldDark} /> : photoURL && failedPhoto !== photoURL ? <Image accessibilityLabel="Profile photo" source={{uri: photoURL}} style={styles.avatarImage} onError={() => setFailedPhoto(photoURL)} /> : <Text style={styles.initials}>{initials(profile.name)}</Text>}
+        <View style={styles.avatar}>{photoBusy ? <BrainLoader size={40} announce={false} /> : photoURL && failedPhoto !== photoURL ? <Image accessibilityLabel="Profile photo" source={{uri: photoURL}} style={styles.avatarImage} onError={() => setFailedPhoto(photoURL)} /> : <Text style={styles.initials}>{initials(profile.name)}</Text>}
           <View style={styles.cameraBadge}><Icon name="camera" size={12} color="#FFF" /></View>
         </View>
         <Text style={styles.photoLabel}>{photoBusy ? String(photoProgress) + '%' : photoURL ? 'Change photo' : 'Upload photo'}</Text>

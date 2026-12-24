@@ -1,10 +1,11 @@
 import React, {createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Platform, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Keyboard, KeyboardAvoidingView, Platform, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { statusLabel } from '../domain/patients';
 import { useApp } from '../state/AppContext';
 import { colors, shadow } from './theme';
+import BrainLoader from './BrainLoader';
 
 const FieldFocusContext = createContext(null);
 
@@ -56,10 +57,10 @@ export function Screen({ children, scroll = true, style, contentStyle, footer, f
 export function Button({ title, onPress, variant = 'primary', icon, busy, disabled, style, testID, ...props }) {
   const muted = variant !== 'primary';
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled || !!busy, busy: !!busy }}
-    onPress={onPress} disabled={disabled || busy} testID={testID}
+    aria-busy={!!busy} onPress={onPress} disabled={disabled || busy} testID={testID}
     style={({ pressed }) => [styles.button, muted ? styles.buttonSecondary : styles.buttonPrimary,
       variant === 'quiet' && styles.buttonQuiet, (disabled || busy) && styles.buttonDisabled, pressed && { opacity: 0.82 }, style]} {...props}>
-    {busy ? <ActivityIndicator size="small" color={muted ? colors.ink : '#FFF'} /> : !!icon && <Icon name={icon} size={18} color={muted ? colors.ink : '#FFF'} />}
+    {busy ? <BrainLoader size={20} color={muted ? colors.goldDark : '#FFF'} announce={false} /> : !!icon && <Icon name={icon} size={18} color={muted ? colors.ink : '#FFF'} />}
     <Text style={[styles.buttonText, { color: muted ? colors.ink : '#FFF' }]}>{title}</Text>
   </Pressable>;
 }
@@ -84,7 +85,7 @@ export const Field = React.forwardRef(function Field({ label, error, style, inpu
 </View>; });
 
 export function StatusChip({ status }) {
-  const palette = status === 'completed' ? [colors.greenLight, colors.green] : ['in-progress', 'report-generation-pending'].includes(status)
+  const palette = status === 'completed' ? [colors.greenLight, colors.green] : ['in-progress', 'report-generation-pending', 'completed-awaiting-payment'].includes(status)
     ? [colors.blueLight, colors.blue] : status === 'on-hold' ? [colors.redLight, colors.red] : status === 'pending' ? [colors.amberLight, colors.amber] : ['#EFF1ED', colors.muted];
   return <View style={[styles.chip, { backgroundColor: palette[0] }]}><View style={[styles.dot, { backgroundColor: palette[1] }]} /><Text style={{ color: palette[1], fontSize: 11, fontWeight: '600' }}>{statusLabel(status)}</Text></View>;
 }
@@ -94,7 +95,7 @@ export function Message({ children, tone = 'error', style }) { return <View styl
 export function EmptyState({ icon = 'folder-open-outline', title, message, action }) { return <Card style={styles.empty}>
   <View style={styles.emptyIcon}><Icon name={icon} size={26} color={colors.gold} /></View><Text style={styles.sectionTitle}>{title}</Text><Paragraph style={{ textAlign: 'center', maxWidth: 360 }}>{message}</Paragraph>{action}
 </Card>; }
-export function Loading({ label = 'Loading…' }) { return <View style={styles.loading}><ActivityIndicator color={colors.gold} /><Paragraph>{label}</Paragraph></View>; }
+export function Loading({ label = 'Loading…' }) { return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{busy: true}} aria-busy style={styles.loading}><BrainLoader announce={false} /><Paragraph>{label}</Paragraph></View>; }
 
 export function NoticeModal() {
   const { notice, dismissNotice } = useApp();

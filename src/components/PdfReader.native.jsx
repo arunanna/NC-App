@@ -23,6 +23,7 @@ export default function PdfReader({preview, onClose, assertCurrent}) {
     {!!error && <Message>{error}</Message>}
     {passwordRequired && <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow: 0}} contentContainerStyle={styles.password}><Field label="PDF password" secureTextEntry value={password} onChangeText={setPassword} /><Button title="Unlock PDF" onPress={() => {setError(''); setPasswordRequired(false); setReaderKey(value => value + 1);}} /></ScrollView>}
     {!local && !error ? <Loading label="Opening PDF…" /> : local && <Pdf key={readerKey} ref={reader} source={{uri: local, cache: false}} password={password} trustAllCerts={false}
+      renderActivityIndicator={() => <Loading label="Rendering PDF…" />}
       onLoadComplete={count => {setPages(count); setError('');}} onPageChanged={value => setPage(value)}
       onError={failure => {const locked = /password/i.test(String(failure)); setPasswordRequired(locked); setError(locked ? 'This PDF needs a password.' : 'This PDF could not be rendered. You can close the reader and save the original file.');}}
       onPressLink={() => {}} style={styles.pdf} />}

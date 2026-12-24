@@ -9,18 +9,23 @@ import {Workspace, PdfReaderHost} from '../../App';
 import {AppContext} from '../../src/state/AppContext';
 import {NoticeModal} from '../../src/ui/components';
 import {DEMO_PATIENTS, DEMO_PROFILE, DEMO_USER} from '../../tests/fixtures/patients';
-import {matchesPatient, canOpenFile} from '../../src/domain/patients';
+import {matchesPatient, canOpenFile, STATUS_OPTIONS} from '../../src/domain/patients';
 import {validateProfileDetails} from '../../src/domain/profile';
 import {cleanupAttachment} from '../../src/services/attachments';
 import {uploadAttachments} from '../../src/domain/attachments';
 import {validatePasswordChange} from '../../src/domain/password';
-const recordPatients = () => {};
+import {createPatientCache} from '../../src/domain/patientCache';
+const syntheticSession = () => ({mode: 'live', access: 'approved', user: DEMO_USER, profile: DEMO_PROFILE, key: 'fixture'});
 export default function FixtureApp() {
-  const [session, setSession] = useState(null); const patients = useRef(DEMO_PATIENTS); const [notice, setNotice] = useState(null); const [pdfPreview, setPdfPreview] = useState(null); const read = useRef(false);
+  const [session, setSession] = useState(() => process.env.EXPO_PUBLIC_E2E_SIGNED_IN === '1' ? syntheticSession() : null); const patients = useRef(DEMO_PATIENTS); const [notice, setNotice] = useState(null); const [pdfPreview, setPdfPreview] = useState(null); const read = useRef(false);
   const resources = useRef(new Map()); const epoch = useRef(0);
+  const [patientCache] = useState(() => {const cache = createPatientCache(); cache.setSession(process.env.EXPO_PUBLIC_E2E_SIGNED_IN === '1' ? syntheticSession() : null); return cache;});
+  const recordPatients = useCallback((values, key) => patientCache.recordSummaries(key, values), [patientCache]);
+  const getPatientPreview = useCallback(id => patientCache.read('fixture', id), [patientCache]);
   useEffect(() => () => {for (const resource of resources.current.values()) resource.cleanup?.(); resources.current.clear();}, []);
   const getFilePreview = useCallback(async (patient, file) => {
     if (!session || !canOpenFile(patients.current.find(record => record.id === patient.id), file.s3Key, DEMO_USER.uid)) throw new Error('Unavailable');
+    if (globalThis.__syntheticPreviewFailure) throw new Error('Synthetic preview unavailable.');
     const local = resources.current.get(file.s3Key);
     if (local) return {...local, file, sessionKey: session.key};
     const sample = sampleMedia(file);
@@ -28,9 +33,37 @@ export default function FixtureApp() {
   }, [session]);
   const assertFileCurrent = useCallback(preview => {if (!session || preview.sessionKey !== session.key) throw new Error('Preview closed.');}, [session]);
   const syntheticPassword = useRef('synthetic-only');
-  const listPatients = useCallback(async filters => ({patients: patients.current.filter(patient => matchesPatient(patient, filters.search, filters.status)), nextCursor: null, hasNext: false}), []);
-  const getPatient = useCallback(async id => patients.current.find(patient => patient.id === id), []);
-  const listInbox = useCallback(async () => ({notifications: [{id: 'a'.repeat(64), patientId: 'demo-001', patientName: 'Demo Patient 001', kind: 'report-ready', createdAt: '2026-12-19T00:00:00Z', readAt: read.current ? '2026-12-19T00:00:01Z' : null}], nextCursor: null}), []);
+  const listPatients = useCallback(async filters => {
+    if (globalThis.__deferPatientList) await new Promise(resolve => {globalThis.__resolvePatientList = resolve;});
+    if (globalThis.__syntheticPatientListFailure) throw new Error('Synthetic refresh unavailable.');
+    const matches = patients.current.filter(patient => matchesPatient(patient, filters.search, filters.status));
+    const size = globalThis.__syntheticPatientPageSize || matches.length || 1;
+    const start = Number(filters.cursor || 0); const end = start + size;
+    return {patients: matches.slice(start, end), nextCursor: end < matches.length ? String(end) : null, hasNext: end < matches.length};
+  }, []);
+  const getPatient = useCallback(async id => {
+    const version = epoch.current;
+    const delay = Number(process.env.EXPO_PUBLIC_E2E_DETAIL_DELAY_MS || 0);
+    if (delay > 0 && delay <= 10000) await new Promise(resolve => setTimeout(resolve, delay));
+    if (globalThis.__deferPatientDetail) await new Promise(resolve => {globalThis.__resolvePatientDetail = resolve;});
+    if (globalThis.__syntheticDetailFailure) throw new Error('Synthetic detail refresh unavailable.');
+    const patient = globalThis.__syntheticDetailUnavailable ? null : patients.current.find(patient => patient.id === id);
+    if (version !== epoch.current) throw new Error('Synthetic session changed.');
+    patientCache.recordDetail('fixture', id, patient);
+    return patient;
+  }, [patientCache]);
+  const getPatientCounts = useCallback(async () => {
+    if (globalThis.__syntheticCountsUnavailable) throw new Error('Synthetic counts unavailable');
+    return Object.fromEntries(STATUS_OPTIONS.map(option => [option.value, patients.current.filter(patient => matchesPatient(patient, '', option.value)).length]));
+  }, []);
+  const listInbox = useCallback(async cursor => {
+    if (globalThis.__deferInboxLoad) await new Promise(resolve => {globalThis.__resolveInboxLoad = resolve;});
+    const delay = Number(process.env.EXPO_PUBLIC_E2E_INBOX_DELAY_MS || 0);
+    if (delay > 0 && delay <= 10000) await new Promise(resolve => setTimeout(resolve, delay));
+    return {notifications: cursor ? [{id: 'b'.repeat(64), patientId: 'demo-002', patientName: 'Demo Patient 002', kind: 'status-changed', toStatus: 'saved', createdAt: '2026-12-18T00:00:00Z'}]
+      : [{id: 'a'.repeat(64), patientId: 'demo-001', patientName: 'Demo Patient 001', kind: 'report-ready', createdAt: '2026-12-19T00:00:00Z', readAt: read.current ? '2026-12-19T00:00:01Z' : null}],
+    nextCursor: globalThis.__syntheticInboxPages && !cursor ? 'synthetic-next' : null};
+  }, []);
   const getStorageUsage = useCallback(async () => {
     if (globalThis.__syntheticStorageUnavailable) throw new Error('Synthetic storage failure');
     return {usedBytes: Math.round(2.4 * 1024 ** 3), quotaBytes: 10 * 1024 ** 3, storagePlan: 'free', storagePlanName: 'Free', patientCount: DEMO_PATIENTS.length};
@@ -59,10 +92,11 @@ export default function FixtureApp() {
   };
   useEffect(() => {
     globalThis.__updateSyntheticPatient = patch => {patients.current = patients.current.map(patient => patient.id === patch.id ? {...patient, ...patch} : patient);};
-    return () => {delete globalThis.__updateSyntheticPatient;};
+    globalThis.__addSyntheticPatient = patient => {patients.current = [patient, ...patients.current];};
+    return () => {delete globalThis.__updateSyntheticPatient; delete globalThis.__addSyntheticPatient;};
   }, []);
-  const value = {config: {environment: 'test'}, servicesAvailable: true, verifying: false, error: '', session, signIn: async () => setSession({mode: 'live', access: 'approved', user: DEMO_USER, profile: DEMO_PROFILE, key: 'fixture'}),
-    logout: async () => {epoch.current++; setSession(null); setPdfPreview(null); for (const resource of resources.current.values()) await resource.cleanup?.(); resources.current.clear(); patients.current = DEMO_PATIENTS;}, requestReset: async () => {}, listPatients, getPatient, recordPatients,
+  const value = {config: {environment: 'test'}, servicesAvailable: true, verifying: false, error: '', session, signIn: async () => {const next = syntheticSession(); patientCache.setSession(next); setSession(next);},
+    logout: async () => {epoch.current++; patientCache.clear(); setSession(null); setPdfPreview(null); for (const resource of resources.current.values()) await resource.cleanup?.(); resources.current.clear(); patients.current = DEMO_PATIENTS;}, requestReset: async () => {}, listPatients, getPatientCounts, getPatient, getPatientPreview, recordPatients,
     patientUpdate: null, notificationTarget: null, consumeNotification() {},
     pushStatus: {state: 'disabled', message: 'Notifications are off'}, enablePush: async () => {}, disablePush: async () => {}, showNotice: setNotice, notice, dismissNotice: () => setNotice(null),
     listInbox, getStorageUsage, uploadProfilePhoto, saveProfile, changePassword, markInboxRead: async () => {if (globalThis.__deferInboxAck) await new Promise(resolve => {globalThis.__resolveInboxAck = resolve;}); read.current = true;},

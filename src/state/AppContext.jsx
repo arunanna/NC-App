@@ -21,6 +21,8 @@ import {saveProfilePhoto} from '../services/profilePhotoUpload';
 import {saveProfileDetails} from '../services/profileDetails';
 import {validateProfileDetails} from '../domain/profile';
 import {passwordChangeMessage, validatePasswordChange} from '../domain/password';
+import {normalizePatientCounts} from '../domain/registry';
+import {createPatientCache} from '../domain/patientCache';
 
 export const AppContext = createContext(null);
 const authMessage = error => {
@@ -31,7 +33,7 @@ const authMessage = error => {
 };
 
 export function AppProvider({ children }) {
-  const config = useMemo(() => resolveConfig(Constants.expoConfig?.extra?.mobile), []);
+  const config = useMemo(() => resolveConfig(Constants.expoConfig?.extra?.mobile, process.env.EXPO_PUBLIC_NC_MOBILE_ENV || 'development'), []);
   const services = useMemo(() => {
     if (!config.connected) return null;
     try { return getFirebase(config); } catch { return null; }
@@ -49,16 +51,16 @@ export function AppProvider({ children }) {
   const [patientUpdate, setPatientUpdate] = useState(null);
   const pendingNotification = useRef(null);
   const handledNotifications = useRef(new Set());
-  const [, setLoadedPatients] = useState([]);
+  const patientCache = useRef(createPatientCache()); const sessionClosing = useRef(false);
   // Orders account verification reads; request identity is the stable session key.
   const revision = useRef(0);
   const sessionRef = useRef(session);
-  const commitSession = useCallback(value => { sessionRef.current = value; setSession(value); }, []);
+  const commitSession = useCallback(value => { patientCache.current.setSession(value); sessionRef.current = value; setSession(value); }, []);
 
   const clearSession = useCallback((message = '') => {
     revision.current += 1;
     setPdfPreview(null);
-    commitSession(null); setLoadedPatients([]); setNotificationTarget(null); setPatientUpdate(null); setPushStatus({state: 'disabled', message: 'Enable alerts for patient status changes.'}); setError(message); setVerifying(false);
+    commitSession(null); setNotificationTarget(null); setPatientUpdate(null); setPushStatus({state: 'disabled', message: 'Enable alerts for patient status changes.'}); setError(message); setVerifying(false);
   }, [commitSession]);
 
   const invalidate = useCallback(() => {
@@ -82,7 +84,7 @@ export function AppProvider({ children }) {
     const version = ++revision.current;
     const previous = sessionRef.current;
     const sameUser = previous?.mode === 'live' && previous.user.uid === user?.uid;
-    if (!sameUser) {setLoadedPatients([]); setPdfPreview(null);}
+    if (!sameUser) {patientCache.current.clear(); setPdfPreview(null);}
     setVerifying(!sameUser); setError('');
     try {
       if (!sameUser) await clearPreviewCache();
@@ -92,7 +94,6 @@ export function AppProvider({ children }) {
       if (version !== revision.current || services.auth.currentUser?.uid !== user.uid) return;
       const profile = snapshot.exists() ? snapshot.data() : null;
       const access = profileAccess(profile, user);
-      if (access !== 'approved') setLoadedPatients([]);
       // Routine token checks keep the workspace identity stable. Access changes
       // must still invalidate in-flight work, even for the same Firebase user.
       commitSession({ mode: 'live', user, profile, access, key: sameUser && previous.access === access ? previous.key : `${user.uid}-${version}` });
@@ -147,11 +148,11 @@ export function AppProvider({ children }) {
     const wasLive = captured?.mode === 'live';
     let message = '';
     await withLogoutLock({
-      setLocked: setSigningOut,
+      setLocked: value => {sessionClosing.current = value; setSigningOut(value);},
       cleanup: async () => {
         // This dedicated lock remains set even when loadSession finishes a
         // concurrent foreground verification and clears ordinary verifying.
-        setVerifying(true); setPdfPreview(null); setLoadedPatients([]); setPatientUpdate(null); setNotificationTarget(null); setNotice(null);
+        setVerifying(true); setPdfPreview(null); patientCache.current.clear(); setPatientUpdate(null); setNotificationTarget(null); setNotice(null);
         await clearPreviewCache().catch(() => {});
         try {if (wasLive) await pushManager.disable({logout: true});}
         catch {message = 'Signed out. This device could not unregister notifications while offline; alerts contain no patient details.';}
@@ -175,9 +176,24 @@ export function AppProvider({ children }) {
     return { ...result, patients: (Array.isArray(result.patients) ? result.patients : []).filter(isPatientAvailable) };
   }, [api, ensureCurrent]);
 
-  const recordPatients = useCallback(patients => {
-    setLoadedPatients(previous => [...new Map([...previous, ...patients].map(patient => [patient.id, patient])).values()]);
-  }, []);
+  const recordPatients = useCallback((patients, key) => {
+    if (sessionClosing.current) return;
+    try {ensureCurrent(key);} catch {return;}
+    patientCache.current.recordSummaries(key, patients);
+  }, [ensureCurrent]);
+  const getPatientPreview = useCallback(id => {
+    const key = sessionRef.current?.key;
+    if (sessionClosing.current) return null;
+    try {ensureCurrent(key);} catch {return null;}
+    return patientCache.current.read(key, id);
+  }, [ensureCurrent]);
+
+  const getPatientCounts = useCallback(async signal => {
+    const version = sessionRef.current?.key;
+    const result = await api('/api/patients/centres', {signal});
+    ensureCurrent(version);
+    return normalizePatientCounts(result.statusCounts);
+  }, [api, ensureCurrent]);
 
   const getPatient = useCallback(async id => {
     const version = sessionRef.current?.key;
@@ -192,15 +208,16 @@ export function AppProvider({ children }) {
       ensureCurrent(version);
       if (!isLatestRead()) throw new StalePatientReadError();
       const value = snapshot.exists() ? { ...snapshot.data(), id: snapshot.id } : null;
-      if (!isPatientAvailable(value)) return null;
-      recordPatients([value]); return value;
+      const available = isPatientAvailable(value) ? value : null;
+      if (!sessionClosing.current) patientCache.current.recordDetail(version, id, available);
+      return available;
     } catch (failure) {
       if (failure?.code === 'STALE_PATIENT_READ') throw failure;
       if (version === sessionRef.current?.key && sessionRef.current?.user === user
         && (failure?.code === 'permission-denied' || failure?.code === 'unauthenticated')) invalidate();
       throw new ApiError('This patient record could not be loaded. Please try again.');
     }
-  }, [api, ensureCurrent, invalidate, recordPatients, services]);
+  }, [api, ensureCurrent, invalidate, services]);
 
   const openNotification = useCallback(async data => {
     const current = sessionRef.current;
@@ -355,7 +372,7 @@ export function AppProvider({ children }) {
   }, [pdfPreview]);
   const consumeNotification = useCallback(() => setNotificationTarget(null), []);
   return <AppContext.Provider value={{ config, session, verifying: verifying || signingOut, error, servicesAvailable: !!services, signIn, logout,
-    refreshAccount, listPatients, recordPatients, getPatient, getFilePreview, assertFileCurrent, viewFile, attachFiles, requestReset,
+    refreshAccount, listPatients, getPatientCounts, recordPatients, getPatientPreview, getPatient, getFilePreview, assertFileCurrent, viewFile, attachFiles, requestReset,
     listInbox, markInboxRead, uploadReferral, extractReferral, createRegistration, getStorageUsage, uploadProfilePhoto, saveProfile, changePassword,
     pdfPreview, closePdfPreview, assertPdfCurrent,
     patientUpdate, pushStatus, enablePush: () => pushManager.enable(), disablePush: () => pushManager.disable(), notificationTarget, consumeNotification,

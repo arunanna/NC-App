@@ -1,0 +1,26 @@
+{
+  "development": {
+    "apiBaseUrl": "https://nc-web-dev.web.app",
+    "longRequestsBaseUrl": "https://ssr-dssynr3rya-uc.a.run.app",
+    "passwordResetUrl": "https://us-central1-nc-web-dev.cloudfunctions.net/sendPasswordResetLink",
+    "firebase": {
+      "apiKey": "AIzaSyCZlkpt2TfcJM0978Y6Sftt11zGOB-VCtU",
+      "authDomain": "nc-web-dev.firebaseapp.com",
+      "projectId": "nc-web-dev",
+      "storageBucket": "nc-web-dev.firebasestorage.app",
+      "appId": "1:821230878075:web:89b1104e8915c8a52a91de"
+    }
+  },
+  "production": {
+    "apiBaseUrl": "https://neuroclarity.ai",
+    "longRequestsBaseUrl": "https://ssr-r4s674hbqq-uc.a.run.app",
+    "passwordResetUrl": "https://us-central1-neuroclarity-web.cloudfunctions.net/sendPasswordResetLink",
+    "firebase": {
+      "apiKey": "AIzaSyDqjAX1Z2LI3zfYLuXGrKjbJrN_oUFt99o",
+      "authDomain": "neuroclarity-web.firebaseapp.com",
+      "projectId": "neuroclarity-web",
+      "storageBucket": "neuroclarity-web.firebasestorage.app",
+      "appId": "1:834149578442:web:b0abd2e078b51a35d5a633"
+    }
+  }
+}

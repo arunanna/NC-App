@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {AppState, FlatList, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {StatusBar} from 'expo-status-bar';
 import {useApp} from '../state/AppContext';
@@ -7,9 +7,10 @@ import {exportMedia} from '../services/mediaActions';
 import AttachmentPreview from './AttachmentPreview';
 import {Icon} from '../ui/components';
 import {colors} from '../ui/theme';
+import BrainLoader from '../ui/BrainLoader';
 
 function ToolbarAction({title, icon, busy, disabled, onPress}) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{disabled, busy}} disabled={disabled} onPress={onPress} style={[styles.action, disabled && {opacity: 0.45}]}>{busy ? <ActivityIndicator color={colors.ink} size="small" /> : <Icon name={icon} color={colors.ink} size={18} />}<Text style={styles.actionText}>{title}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{disabled, busy}} disabled={disabled} onPress={onPress} style={[styles.action, disabled && {opacity: 0.45}]}>{busy ? <BrainLoader size={20} color={colors.goldDark} announce={false} /> : <Icon name={icon} color={colors.ink} size={18} />}<Text style={styles.actionText}>{title}</Text></Pressable>;
 }
 
 export default function PhotoGallery({patient, photos, currentKey, onSelect, onClose, enabled = true, kind = 'image'}) {

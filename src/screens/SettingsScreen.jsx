@@ -1,8 +1,11 @@
 import React, {useEffect, useRef} from 'react';
-import {ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Linking, Platform, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useApp} from '../state/AppContext';
 import {Card, Icon, Screen, SectionTitle, Title} from '../ui/components';
 import {colors} from '../ui/theme';
+import BrainLoader from '../ui/BrainLoader';
+import {version} from '../../package.json';
+import {buildNumber} from '../../config/build.json';
 
 const supportChannels = [
   {title: 'WhatsApp', detail: '+9677688959', icon: 'logo-whatsapp', url: 'https://wa.me/9677688959', color: colors.green, background: colors.greenLight},
@@ -18,7 +21,7 @@ function SettingsRow({title, detail, icon, url, onPress, busy, divider, color = 
     style={({pressed}) => [styles.row, divider && styles.divider, pressed && styles.pressed]}>
     <View style={[styles.icon, {backgroundColor: background}]}><Icon name={icon} size={21} color={color} /></View>
     <View style={styles.copy}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.detail}>{detail}</Text></View>
-    {busy ? <ActivityIndicator color={colors.gold} size="small" /> : <Icon name={url ? 'arrow-up-right-box-outline' : 'chevron-forward'} size={17} color={colors.faint} />}
+    {busy ? <BrainLoader size={20} color={colors.goldDark} announce={false} /> : <Icon name={url ? 'arrow-up-right-box-outline' : 'chevron-forward'} size={17} color={colors.faint} />}
   </Pressable>;
 }
 
@@ -38,7 +41,7 @@ export default function SettingsScreen({navigation}) {
     <View style={styles.section}><SectionTitle title="NeuroClarity support" /><Card style={styles.card}>
       {supportChannels.map((channel, index) => <SettingsRow key={channel.title} {...channel} divider={index > 0} onPress={() => openSupport(channel)} />)}
     </Card></View>
-    <Text style={styles.version}>NeuroClarity · v0.1.0</Text>
+    <Text testID="app-version" style={styles.version}>NeuroClarity · v{version} ({buildNumber})</Text>
   </Screen>;
 }
 

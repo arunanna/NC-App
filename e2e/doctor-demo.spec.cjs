@@ -67,6 +67,7 @@ test('clinician app keeps the core workflow compact', async ({page, baseURL}) =>
   await expect(page.getByRole('button', {name: 'Reset password', exact: true})).toHaveCount(0);
   await page.getByRole('button', {name: 'Open settings', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Settings', exact: true})).toBeVisible();
+  await expect(page.getByTestId('app-version')).toHaveText('NeuroClarity · v0.1.2 (3)');
   await expect(page.getByRole('button', {name: 'Enable notifications', exact: true})).toHaveCount(0);
   await expect(page.getByText('Push notifications', {exact: true})).toHaveCount(0);
   for (const [name, href] of [['WhatsApp', 'https://wa.me/9677688959'], ['Phone', 'tel:+9677688959'], ['Email', 'mailto:support@neuroclarity.ai']]) {
@@ -85,6 +86,44 @@ test('clinician app keeps the core workflow compact', async ({page, baseURL}) =>
   await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Open Synthetic New Patient', exact: true})).toBeVisible();
   expect(external).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('inbox shows one brain loader and keeps pagination separate with reduced motion', async ({page, baseURL}) => {
+  const external = [];
+  await page.route('**/*', async route => {const url = new URL(route.request().url()); if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) {external.push(url.origin); await route.abort();} else await route.continue();});
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.evaluate(() => {globalThis.__deferInboxLoad = true; globalThis.__syntheticInboxPages = true;});
+  await page.getByRole('button', {name: 'Open notifications', exact: true}).click();
+  const loading = page.getByRole('progressbar', {name: 'Loading inbox…', exact: true});
+  await expect(loading).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(1);
+  await expect(loading.getByTestId('brain-loader')).toBeVisible();
+  const brain = loading.locator('img').first();
+  const before = await brain.boundingBox();
+  await page.waitForTimeout(300);
+  const after = await brain.boundingBox();
+  expect(after.width).toBe(before.width);
+  expect(after.height).toBe(before.height);
+  await page.screenshot({path: test.info().outputPath('inbox-brain-loader.png')});
+  await page.evaluate(() => {globalThis.__deferInboxLoad = false; globalThis.__resolveInboxLoad();});
+  await expect(loading).toHaveCount(0);
+  await expect(page.getByText('Analysis report released', {exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferInboxLoad = true;});
+  const more = page.getByRole('button', {name: 'Load more updates', exact: true});
+  await more.click();
+  await expect(more).toHaveAttribute('aria-busy', 'true');
+  await expect(more.getByTestId('brain-loader')).toBeVisible();
+  await expect(page.getByTestId('brain-loader')).toHaveCount(1);
+  await expect(loading).toHaveCount(0);
+  await expect(page.getByText('Analysis report released', {exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferInboxLoad = false; globalThis.__resolveInboxLoad();});
+  await expect(page.getByRole('button', {name: 'Open update for Demo Patient 002', exact: true})).toBeVisible();
+  await expect(more).toHaveCount(0);
+  expect(external).toEqual([]);
 });
 
 test('inbox delayed acknowledgement is invalidated on blur', async ({page}) => {
@@ -135,7 +174,368 @@ test('replacement referral clears all previous details before saving B', async (
   await expect(page.getByText('Correction for A', {exact: true})).toHaveCount(0);
 });
 
+test('patient name and demographics move into details together and reverse into the card', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.goto('/');
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-001', name: 'Synthetic Sofia Sharma'});});
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await expect(page.getByTestId('patient-name-demo-001')).toBeVisible();
+  const originalCardName = await page.getByTestId('patient-name-demo-001').boundingBox();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true;});
+  await page.getByRole('button', {name: 'Open Synthetic Sofia Sharma', exact: true}).click();
+  const moving = page.getByTestId('patient-name-transition');
+  await expect(moving).toBeVisible();
+  const demographicsFlight = page.getByTestId('patient-demographics-transition');
+  await expect(demographicsFlight).toContainText('SAMPLE-001');
+  await expect(page.getByTestId('patient-centre-transition')).toContainText('Sample Medical Centre');
+  await expect(page.getByTestId('patient-status-transition')).toContainText('Completed');
+  await expect(page.getByTestId('patient-detail-demographics')).toHaveCSS('opacity', '0');
+  const demographicsStart = await demographicsFlight.boundingBox();
+  const start = await moving.boundingBox();
+  await expect.poll(async () => (await moving.boundingBox())?.y ?? Infinity).toBeLessThan(start.y - 20);
+  await expect.poll(async () => (await demographicsFlight.boundingBox())?.y ?? Infinity).toBeLessThan(demographicsStart.y - 20);
+  await expect(moving).toHaveCount(0);
+  await expect(demographicsFlight).toHaveCount(0);
+  await expect(page.getByTestId('patient-detail-demographics')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-detail-centre')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-detail-status')).toHaveCSS('opacity', '1');
+  const back = page.getByTestId('patient-back-button');
+  await expect(back).toContainText('Synthetic Sofia Sharma');
+  await expect(page.getByRole('heading', {name: 'Synthetic Sofia Sharma', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading patient record…', exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-demographics')).toContainText('SAMPLE-001');
+  await expect(page.getByTestId('clinical-summary-preview')).toHaveCount(0);
+  const demographicsBox = await page.getByTestId('patient-demographics').boundingBox();
+  const loaderBox = await page.getByRole('progressbar', {name: 'Loading patient record…', exact: true}).boundingBox();
+  expect(loaderBox.y).toBeGreaterThan(demographicsBox.y + demographicsBox.height);
+  const nameBox = await page.getByTestId('patient-detail-name').boundingBox();
+  const backBox = await back.boundingBox();
+  expect(nameBox.x - backBox.x).toBeLessThan(45);
+  expect(nameBox.y - backBox.y).toBeLessThan(30);
+  await page.screenshot({path: test.info().outputPath('patient-name-back-button.png')});
+  await page.evaluate(() => {globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByTestId('patient-demographics')).toBeVisible();
+  await expect(page.getByTestId('patient-demographics').getByText('Synthetic Sofia Sharma', {exact: true})).toHaveCount(0);
+  // Hold the background refresh to verify that return uses the preserved list.
+  await page.evaluate(() => {globalThis.__deferPatientList = true;});
+  await back.click();
+  await expect(moving).toBeVisible();
+  await expect(demographicsFlight).toBeVisible();
+  await expect(page.getByTestId('patient-demographics-demo-001')).toHaveCSS('opacity', '0');
+  await expect(page.getByTestId('patient-centre-demo-001')).toHaveCSS('opacity', '0');
+  await expect(page.getByTestId('patient-status-demo-001')).toHaveCSS('opacity', '0');
+  const reverseDemographicsStart = await demographicsFlight.boundingBox();
+  const returnStart = await moving.boundingBox();
+  expect(returnStart.y).toBeLessThan(originalCardName.y - 20);
+  await expect(page.getByTestId('patient-name-demo-001')).toHaveCSS('opacity', '0');
+  await expect.poll(async () => (await moving.boundingBox())?.y ?? -Infinity).toBeGreaterThan(returnStart.y + 20);
+  await expect.poll(async () => (await demographicsFlight.boundingBox())?.y ?? -Infinity).toBeGreaterThan(reverseDemographicsStart.y + 20);
+  await expect(moving).toHaveCount(0);
+  await expect(demographicsFlight).toHaveCount(0);
+  await expect(page.getByTestId('patient-demographics-demo-001')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-centre-demo-001')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-status-demo-001')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-name-demo-001')).toHaveCSS('opacity', '1');
+  const returnedCardName = await page.getByTestId('patient-name-demo-001').boundingBox();
+  expect(Math.abs(returnedCardName.y - originalCardName.y)).toBeLessThan(2);
+  await expect(page.getByRole('button', {name: 'Open Synthetic Sofia Sharma', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList?.();});
+});
+
+test('return transition preserves a scrolled card and clears when its name changes', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  const cardName = page.getByTestId('patient-name-demo-007');
+  await cardName.scrollIntoViewIfNeeded();
+  const before = await cardName.boundingBox();
+  await page.getByRole('button', {name: 'Open Demo Patient 007', exact: true}).click();
+  await expect(page.getByTestId('patient-name-transition')).toBeVisible();
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await expect(page.getByTestId('patient-detail-name')).toHaveText('Demo Patient 007');
+  await page.getByTestId('patient-back-button').click();
+  await expect(page.getByTestId('patient-name-transition')).toBeVisible();
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await expect(cardName).toBeVisible();
+  expect(Math.abs((await cardName.boundingBox()).y - before.y)).toBeLessThan(2);
+  await page.getByRole('button', {name: 'Open Demo Patient 007', exact: true}).click();
+  await expect(page.getByTestId('patient-name-transition')).toBeVisible();
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-007', name: 'Synthetic renamed patient'});});
+  await page.getByTestId('patient-back-button').click();
+  await expect(page.getByRole('button', {name: 'Open Synthetic renamed patient', exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await expect(cardName).toHaveCSS('opacity', '1');
+});
+
+test('patient name handoff respects reduced motion and clears unavailable record previews', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByTestId('patient-detail-name')).toHaveText('Demo Patient 001');
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await expect(page.getByTestId('patient-demographics-transition')).toHaveCount(0);
+  await expect(page.getByTestId('patient-detail-demographics')).toHaveCSS('opacity', '1');
+  await page.getByTestId('patient-back-button').click();
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+  await expect(page.getByTestId('patient-demographics-transition')).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail(); globalThis.__syntheticDetailUnavailable = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 002', exact: true}).click();
+  await expect(page.getByText('Patient unavailable', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-detail-name')).toHaveText('Patients');
+  await expect(page.getByTestId('patient-name-transition')).toHaveCount(0);
+});
+
+test('fresh demographic changes cancel the handoff without showing stale values', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 002', exact: true}).click();
+  await expect(page.getByTestId('patient-demographics-transition')).toBeVisible();
+  await page.waitForFunction(() => !!globalThis.__resolvePatientDetail);
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-002', age: 39, referringCentre: 'Synthetic updated centre', status: 'on-hold'}); globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByTestId('patient-detail-demographics')).toContainText('39 years');
+  await expect(page.getByTestId('patient-detail-demographics')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('patient-detail-centre')).toContainText('Synthetic updated centre');
+  await expect(page.getByTestId('patient-detail-status')).toContainText('On Hold');
+  for (const field of ['name', 'demographics', 'centre', 'status']) await expect(page.getByTestId(`patient-${field}-transition`)).toHaveCount(0);
+});
+
+test('an early Back clears every shared element and leaves the card visible', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'Open Demo Patient 002', exact: true}).click();
+  await expect(page.getByTestId('patient-demographics-transition')).toBeVisible();
+  await page.getByTestId('patient-back-button').click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 002', exact: true})).toBeVisible();
+  for (const field of ['name', 'demographics', 'centre', 'status']) {
+    await expect(page.getByTestId(`patient-${field}-transition`)).toHaveCount(0);
+    await expect(page.getByTestId(`patient-${field}-demo-002`)).toHaveCSS('opacity', '1');
+  }
+});
+
+test('patient details show card demographics first and reuse full records while refreshing quietly', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await expect(page.getByTestId('patient-name-demo-001')).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  const demographics = page.getByTestId('patient-demographics');
+  await expect(demographics).toContainText('SAMPLE-001');
+  await expect(demographics).toContainText('32 years');
+  await expect(demographics).toContainText('Sample Medical Centre');
+  const loader = page.getByRole('progressbar', {name: 'Loading patient record…', exact: true});
+  await expect(loader).toBeVisible();
+  expect((await loader.boundingBox()).y).toBeGreaterThan((await demographics.boundingBox()).y + (await demographics.boundingBox()).height);
+  await expect(page.getByTestId('clinical-summary-preview')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Add inputs', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByTestId('clinical-summary-excerpt')).toContainText('Synthetic document summary');
+  await page.getByTestId('patient-back-button').click();
+  // Another patient can use its own summary, never the previous full record.
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true; globalThis.__resolvePatientDetail = null;});
+  await page.getByRole('button', {name: 'Open Demo Patient 002', exact: true}).click();
+  await expect(demographics).toContainText('SAMPLE-002');
+  await expect(page.getByTestId('clinical-summary-preview')).toHaveCount(0);
+  await page.waitForFunction(() => !!globalThis.__resolvePatientDetail);
+  await page.evaluate(() => {globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByRole('tab', {name: 'Inputs', exact: true})).toBeVisible();
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true; globalThis.__resolvePatientDetail = null;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByTestId('clinical-summary-excerpt')).toContainText('Synthetic document summary');
+  await expect(loader).toHaveCount(0);
+  await expect(page.getByRole('tab', {name: 'Inputs', exact: true})).toBeVisible();
+  await expect(page.getByTestId(/^attachment-preview-/)).toHaveCount(0);
+  await page.waitForFunction(() => !!globalThis.__resolvePatientDetail);
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-001', clinicalSummary: 'Synthetic updated details from the server.', status: 'in-progress', pdfs: []}); globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByTestId('clinical-summary-excerpt')).toHaveText('Synthetic updated details from the server.');
+  await expect(demographics).toContainText('In Progress');
+  await expect(loader).toHaveCount(0);
+});
+
+test('failed detail refresh retains cached context and unavailable records remove it', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByTestId('clinical-summary-excerpt')).toContainText('Synthetic document summary');
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__syntheticDetailFailure = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByTestId('clinical-summary-excerpt')).toContainText('Synthetic document summary');
+  await expect(page.getByText(/Showing previously loaded details/)).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading patient record…', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__syntheticDetailFailure = false; globalThis.__updateSyntheticPatient({id: 'demo-001', clinicalSummary: 'Synthetic retry succeeded.'});});
+  await page.getByRole('button', {name: 'Retry update', exact: true}).click();
+  await expect(page.getByTestId('clinical-summary-excerpt')).toHaveText('Synthetic retry succeeded.');
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__syntheticDetailUnavailable = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByText('Patient unavailable', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-demographics')).toHaveCount(0);
+  await expect(page.getByTestId('clinical-summary-preview')).toHaveCount(0);
+  await expect(page.getByTestId('patient-detail-name')).toHaveText('Patients');
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true; globalThis.__resolvePatientDetail = null;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(page.getByTestId('clinical-summary-preview')).toHaveCount(0);
+  await expect(page.getByRole('progressbar', {name: 'Loading patient record…', exact: true})).toBeVisible();
+});
+
+test('cached report passwords and previews wait for fresh release checks', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-001', pdfs: [{name: 'Synthetic protected report', source: 'report-builder', reportId: 'report-demo-001', s3Key: 'clients/demo-clinician/reports/demo-001.pdf', pdfPassword: 'synthetic-password-only'}]});});
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await page.getByRole('tab', {name: 'Outputs', exact: true}).click();
+  await expect(page.getByText('PDF password: synthetic-password-only', {exact: true})).toBeVisible();
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true; globalThis.__resolvePatientDetail = null;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await page.getByRole('tab', {name: 'Outputs', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Synthetic protected report', exact: true})).toBeVisible();
+  await expect(page.getByText('PDF password: synthetic-password-only', {exact: true})).toHaveCount(0);
+  await expect(page.getByTestId(/^attachment-preview-/)).toHaveCount(0);
+  await page.waitForFunction(() => !!globalThis.__resolvePatientDetail);
+  await page.evaluate(() => {globalThis.__updateSyntheticPatient({id: 'demo-001', status: 'pending'}); globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(page.getByTestId('patient-demographics')).toContainText('Pending');
+  await expect(page.getByRole('button', {name: 'Open Synthetic protected report', exact: true})).toHaveCount(0);
+  await expect(page.getByText('PDF password: synthetic-password-only', {exact: true})).toHaveCount(0);
+});
+
+test('status tabs show account totals independently of pagination and reuse loaded results immediately', async ({page}) => {
+  await page.goto('/');
+  await page.evaluate(() => {globalThis.__syntheticPatientPageSize = 1;});
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await expect(page.getByTestId('patient-count-all')).toHaveText('7');
+  await expect(page.getByTestId('patient-count-completed')).toHaveText('3');
+  await expect(page.getByText(/patients? in this view|patients loaded/)).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientList = true;});
+  await page.getByRole('button', {name: 'Completed', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 001', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await page.waitForFunction(() => !!globalThis.__resolvePatientList);
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList();});
+  await page.getByRole('button', {name: 'Load more patients', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 006', exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-count-completed')).toHaveText('3');
+  await page.getByRole('button', {name: 'All patients', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 001', exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferPatientList = true; globalThis.__resolvePatientList = null;});
+  await page.getByRole('button', {name: 'Completed', exact: true}).click();
+  await page.waitForFunction(() => !!globalThis.__resolvePatientList);
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 006', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList();});
+});
+
+test('home keeps its list and scroll position while an unchanged return refresh is pending', async ({page, baseURL}) => {
+  const external = [];
+  await page.route('**/*', async route => {const url = new URL(route.request().url()); if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) {external.push(url.origin); await route.abort();} else await route.continue();});
+  await page.goto('/');
+  await page.evaluate(() => {
+    for (let index = 0; index < 12; index++) globalThis.__addSyntheticPatient({id: `synthetic-scroll-${index}`, name: `Synthetic Scroll ${index}`, age: '30', sex: 'F', status: 'saved', createdAt: '2026-12-20T00:00:00Z'});
+  });
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  const list = page.getByTestId('patient-list');
+  await expect(page.getByRole('button', {name: 'Open Synthetic Scroll 11', exact: true})).toBeVisible();
+  await list.evaluate(element => {element.scrollTop = 260;});
+  await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(200);
+  const offset = await list.evaluate(element => element.scrollTop);
+  await page.getByRole('button', {name: 'Open account', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Profile', exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferPatientList = true;});
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await page.waitForFunction(() => !!globalThis.__resolvePatientList);
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  expect(await list.evaluate(element => element.scrollTop)).toBe(offset);
+  await expect(list.getByRole('button', {name: /Open Synthetic Scroll/}).first()).toBeAttached();
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList();});
+  await expect(page.locator('[data-testid^="patient-update-"]')).toHaveCount(0);
+  expect(await list.evaluate(element => element.scrollTop)).toBe(offset);
+  expect(external).toEqual([]);
+});
+
+test('home refreshes loaded pages silently and highlights only new or changed cards', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  await page.goto('/');
+  await page.evaluate(() => {globalThis.__syntheticPatientPageSize = 1;});
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 001', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Load more patients', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 002', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Open account', exact: true}).click();
+  await page.evaluate(() => {
+    globalThis.__deferPatientList = true;
+    globalThis.__addSyntheticPatient({id: 'synthetic-new', name: 'Synthetic New Arrival', age: '24', sex: 'F', status: 'saved', createdAt: '2026-12-24T00:00:00Z'});
+  });
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await page.waitForFunction(() => !!globalThis.__resolvePatientList);
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 002', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Open Synthetic New Arrival', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList();});
+  await expect(page.getByRole('button', {name: 'Open Synthetic New Arrival', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 002', exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-update-synthetic-new')).toBeVisible();
+  await expect(page.getByTestId('patient-update-demo-001')).toHaveCount(0);
+  await page.screenshot({path: test.info().outputPath('home-new-patient-highlight.png')});
+
+  await page.getByRole('button', {name: 'Open notifications', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Inbox', exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferPatientList = true; globalThis.__resolvePatientList = null; globalThis.__updateSyntheticPatient({id: 'demo-001', name: 'Synthetic Updated Patient'});});
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await page.waitForFunction(() => !!globalThis.__resolvePatientList);
+  await expect(page.getByRole('button', {name: 'Open Demo Patient 001', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__deferPatientList = false; globalThis.__resolvePatientList();});
+  await expect(page.getByRole('button', {name: 'Open Synthetic Updated Patient', exact: true})).toBeVisible();
+  await expect(page.getByTestId('patient-update-demo-001')).toBeVisible();
+
+  await page.getByRole('button', {name: 'Open account', exact: true}).click();
+  await page.evaluate(() => {globalThis.__syntheticPatientListFailure = true;});
+  await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
+  await expect(page.getByRole('alert')).toContainText('Synthetic refresh unavailable.');
+  await expect(page.getByRole('button', {name: 'Open Synthetic Updated Patient', exact: true})).toBeVisible();
+  await expect(page.getByRole('progressbar', {name: 'Loading your patients…', exact: true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.__syntheticPatientListFailure = false;});
+  await page.getByRole('button', {name: 'Retry loading', exact: true}).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="patient-update-"]')).toHaveCount(0);
+});
+
 test('registry refreshes server changes on back and preserves search and status', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
   await page.goto('/');
   await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
   await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
@@ -147,6 +547,7 @@ test('registry refreshes server changes on back and preserves search and status'
   await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Open Synthetic Changed 002', exact: true})).toBeVisible();
   await expect(page.getByText('Synthetic refreshed centre', {exact: true})).toBeVisible();
+  await expect(page.locator('[data-testid^="patient-update-"]')).toHaveCount(0);
   await expect(page.getByLabel('Search patient or MRN', {exact: true})).toHaveValue('SAMPLE-002');
   await page.getByRole('button', {name: 'Open Synthetic Changed 002', exact: true}).click();
   await page.evaluate(() => globalThis.__updateSyntheticPatient({id: 'demo-002', status: 'completed'}));
@@ -336,6 +737,55 @@ test('patient inputs review mixed file categories, retry and download while outp
   await expect(page.getByText('No released reports yet', {exact: true})).toBeVisible();
   await expect(page.getByText('Unreleased sample draft', {exact: true})).toHaveCount(0);
   expect(external).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('all input cards offer direct download/share for the selected original', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  for (const [name, filename] of [['Clinical summary', 'sample-clinical-summary.pdf'], ['Sample lake photo.jpg', 'sample-lake.jpg'], ['Sample landscape video.mp4', 'Sample landscape video.mp4']]) {
+    const action = page.getByRole('button', {name: `Download or share ${name}`, exact: true});
+    await action.scrollIntoViewIfNeeded();
+    await expect(action).toBeEnabled();
+    const downloaded = page.waitForEvent('download');
+    await action.click();
+    expect((await downloaded).suggestedFilename()).toBe(filename);
+    await expect(page.getByText('Synthetic download / share', {exact: true})).toBeVisible();
+    await expect(page.getByTestId('photo-gallery')).toHaveCount(0);
+    await expect(page.getByTestId('video-gallery')).toHaveCount(0);
+    await page.getByRole('button', {name: 'Got it', exact: true}).click();
+  }
+});
+
+test('PDF preview areas open the reader, including failed previews and cached placeholders', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.evaluate(() => {globalThis.__syntheticPreviewFailure = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  const card = page.getByRole('button', {name: 'Open Clinical summary', exact: true});
+  await expect(card.getByText('Preview unavailable. Open or save the original file.')).toBeVisible();
+  await page.evaluate(() => {globalThis.__syntheticPreviewFailure = false;});
+  // Tap well above the filename, on the failed preview itself.
+  await card.click({position: {x: 35, y: 35}});
+  await expect(page.locator('iframe[title="PDF report"]')).toBeVisible();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.getByTestId('patient-back-button').click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = true;});
+  await page.getByRole('button', {name: 'Open Demo Patient 001', exact: true}).click();
+  await expect(card.getByText('Open original file', {exact: true})).toBeVisible();
+  await card.click({position: {x: 35, y: 35}});
+  await expect(page.locator('iframe[title="PDF report"]')).toBeVisible();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.evaluate(() => {globalThis.__deferPatientDetail = false; globalThis.__resolvePatientDetail();});
+  await expect(card.getByRole('img', {name: 'PDF preview: Clinical summary', exact: true})).toBeVisible();
+  await card.click({position: {x: 35, y: 35}});
+  await expect(page.locator('iframe[title="PDF report"]')).toBeVisible();
 });
 
 test('tapping media opens a swipeable gallery with distinct top Share and Save actions', async ({page, baseURL}) => {
