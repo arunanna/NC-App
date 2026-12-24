@@ -68,10 +68,9 @@ export default function RegisterPatientScreen({navigation}) {
     }
     finally {if (active.current) setBusy('');}
   };
-  return <Screen><Button title="Back to patients" variant="quiet" onPress={() => navigation.goBack()} disabled={!!busy} /><Title>Register patient</Title><Paragraph>Save a draft now. Imaging and submission for analysis can be completed on the website.</Paragraph>
+  return <Screen footer={<Button title="Save draft" onPress={save} busy={busy === 'saving'} disabled={!!busy && busy !== 'saving'} />}><Button title="Back to patients" variant="quiet" onPress={() => navigation.goBack()} disabled={!!busy} /><Title>Register patient</Title><Paragraph>Save a draft now. Imaging and submission for analysis can be completed on the website.</Paragraph>
     <Card style={{gap: 14}}><Text style={{fontWeight: '600'}}>Referral document (optional)</Text><View style={{gap: 8}}><Button title="Choose referral" variant="secondary" onPress={() => pick('files')} disabled={!!busy || locked} /><Button title="Photograph referral" variant="secondary" onPress={() => pick('camera')} disabled={!!busy || locked} /><Button title="Select referral photo" variant="secondary" onPress={() => pick('photos')} disabled={!!busy || locked} /></View>{entry && <><Paragraph>{entry.name}</Paragraph><Button title="Read document" variant="secondary" onPress={analyze} disabled={!!busy || locked} />{!!busy && <Paragraph>{busy === 'extracting' ? 'Reading document…' : `Uploading ${progress}%`}</Paragraph>}</>}</Card>
     {!!error && <Message>{error}</Message>}{!!notice && <Message tone="info">{notice}</Message>}
     <Card style={{gap: 16}}>{FIELDS.map(([key, label]) => <Field key={key} label={label} value={String(form[key] ?? '')} onChangeText={value => setForm(previous => ({...previous, [key]: value}))} editable={!busy && !locked} keyboardType={key === 'age' ? 'decimal-pad' : 'default'} multiline={['clinicalSummary','clinicalQuestion'].includes(key)} />)}</Card>
-    <Button title="Save draft" onPress={save} busy={busy === 'saving'} disabled={!!busy && busy !== 'saving'} />
   </Screen>;
 }

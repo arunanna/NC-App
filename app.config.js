@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const {androidPushRegistration} = require('./config/nativePush.cjs');
+const {androidPushRegistration, firebaseStorageBucket} = require('./config/nativePush.cjs');
 
 module.exports = ({ config }) => {
   const filename = path.join(__dirname, 'config/local.json');
@@ -10,6 +10,8 @@ module.exports = ({ config }) => {
   const expoProjectId = typeof local.expoProjectId === 'string' && /^[a-f0-9-]{36}$/i.test(local.expoProjectId) ? local.expoProjectId : '';
   const androidGoogleServicesFile = typeof local.androidGoogleServicesFile === 'string' ? local.androidGoogleServicesFile : '';
   const pushAndroidConfigured = androidPushRegistration(__dirname, androidGoogleServicesFile, firebase.projectId);
+  const storageBucket = firebaseStorageBucket(__dirname, androidGoogleServicesFile, firebase.projectId, local.firebase?.storageBucket);
+  if (storageBucket) firebase.storageBucket = storageBucket;
   return { ...config, ...(typeof local.expoOwner === 'string' && local.expoOwner ? {owner: local.expoOwner} : {}), name: 'NeuroClarity', slug: 'neuroclarity-mobile', version: '0.1.0', scheme: 'neuroclarity', orientation: 'portrait', userInterfaceStyle: 'light',
     icon: './assets/brand-icon.png',
     ios: { supportsTablet: true, bundleIdentifier: 'com.neuroclarity.doctors', config: { usesNonExemptEncryption: false } },

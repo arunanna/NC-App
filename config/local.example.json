@@ -6,6 +6,7 @@
     "apiKey": "",
     "authDomain": "",
     "projectId": "",
+    "storageBucket": "",
     "appId": ""
   },
   "expoProjectId": "",

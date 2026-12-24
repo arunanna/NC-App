@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import Constants from 'expo-constants';
-import { onIdTokenChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { EmailAuthProvider, onIdTokenChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { resolveConfig } from '../domain/config';
 import { canOpenFile, isPatientAvailable, profileAccess } from '../domain/patients';
@@ -17,6 +17,10 @@ import { putAttachment, cleanupAttachment } from '../services/attachments';
 import { createPushManager, notificationTarget as targetFromNotification, refreshNotificationPatient } from '../domain/push';
 import * as nativeNotifications from '../services/notifications';
 import {createLatestPatientReadGate, StalePatientReadError, withLogoutLock} from '../domain/asyncState';
+import {saveProfilePhoto} from '../services/profilePhotoUpload';
+import {saveProfileDetails} from '../services/profileDetails';
+import {validateProfileDetails} from '../domain/profile';
+import {passwordChangeMessage, validatePasswordChange} from '../domain/password';
 
 export const AppContext = createContext(null);
 const authMessage = error => {
@@ -283,6 +287,55 @@ export function AppProvider({ children }) {
     const version = sessionRef.current?.key;
     const result = await saveRegistration({attempt, api}); ensureCurrent(version); return result;
   }, [api, ensureCurrent]);
+  const getStorageUsage = useCallback(async signal => {
+    const version = sessionRef.current?.key;
+    const result = await api('/api/storage-usage', {signal});
+    ensureCurrent(version); return result;
+  }, [api, ensureCurrent]);
+  const uploadProfilePhoto = useCallback(async (photo, {signal, onProgress} = {}) => {
+    const current = sessionRef.current; const version = current?.key;
+    ensureCurrent(version);
+    await api('/api/mobile/session', {signal});
+    ensureCurrent(version);
+    const url = await saveProfilePhoto({services, bucket: config.firebase.storageBucket, user: current.user, previousUrl: current.profile?.photoURL,
+      photo, signal, onProgress, ensureCurrent: () => ensureCurrent(version)});
+    ensureCurrent(version);
+    await loadSession(current.user);
+    ensureCurrent(version);
+    return url;
+  }, [api, config.firebase.storageBucket, ensureCurrent, loadSession, services]);
+  const saveProfile = useCallback(async values => {
+    const patch = validateProfileDetails(values);
+    const current = sessionRef.current; const version = current?.key;
+    ensureCurrent(version);
+    await api('/api/mobile/session');
+    ensureCurrent(version);
+    const result = await saveProfileDetails({services, user: current.user, values: patch, ensureCurrent: () => ensureCurrent(version)});
+    ensureCurrent(version);
+    await loadSession(current.user);
+    ensureCurrent(version);
+    return result;
+  }, [api, ensureCurrent, loadSession, services]);
+  const changePassword = useCallback(async (values, {signal} = {}) => {
+    const {oldPassword, newPassword} = validatePasswordChange(values);
+    const current = sessionRef.current; const version = current?.key;
+    const ensure = () => {ensureCurrent(version); if (signal?.aborted) throw new Error('Password update cancelled.');};
+    ensure();
+    await api('/api/mobile/session', {signal});
+    ensure();
+    try {
+      const credential = EmailAuthProvider.credential(current.user.email, oldPassword);
+      await reauthenticateWithCredential(current.user, credential);
+      ensure();
+      await api('/api/mobile/session', {signal});
+      ensure();
+      await updatePassword(current.user, newPassword);
+      ensure();
+    } catch (error) {
+      if (error instanceof ApiError || signal?.aborted) throw error;
+      throw new Error(passwordChangeMessage(error));
+    }
+  }, [api, ensureCurrent]);
   const closePdfPreview = useCallback(() => setPdfPreview(null), []);
   const assertPdfCurrent = useCallback(() => {
     const current = sessionRef.current;
@@ -291,7 +344,7 @@ export function AppProvider({ children }) {
   const consumeNotification = useCallback(() => setNotificationTarget(null), []);
   return <AppContext.Provider value={{ config, session, verifying: verifying || signingOut, error, servicesAvailable: !!services, signIn, logout,
     refreshAccount, listPatients, recordPatients, getPatient, viewFile, attachFiles, requestReset,
-    listInbox, markInboxRead, uploadReferral, extractReferral, createRegistration,
+    listInbox, markInboxRead, uploadReferral, extractReferral, createRegistration, getStorageUsage, uploadProfilePhoto, saveProfile, changePassword,
     pdfPreview, closePdfPreview, assertPdfCurrent,
     patientUpdate, pushStatus, enablePush: () => pushManager.enable(), disablePush: () => pushManager.disable(), notificationTarget, consumeNotification,
     notice, showNotice: setNotice, dismissNotice: () => setNotice(null) }}>{children}</AppContext.Provider>;

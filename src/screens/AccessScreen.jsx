@@ -15,10 +15,10 @@ export default function AccessScreen() {
     missing: ['Your profile is unavailable', 'Please complete your registration on the NeuroClarity website or contact support.'],
   };
   const [title, description] = messages[access] || messages.missing;
-  return <Screen contentStyle={styles.page}><Brand /><View style={styles.center}><Card style={styles.card}>
+  return <Screen contentStyle={styles.page} footer={<><Button title="Check again" onPress={refreshAccount} icon="refresh-outline" /><Button title="Sign out" variant="quiet" onPress={logout} /></>}><Brand /><View style={styles.center}><Card style={styles.card}>
     <View style={styles.icon}><Icon name="shield-checkmark-outline" size={30} color={colors.gold} /></View>
     <Title style={{ fontSize: 25, lineHeight: 33, textAlign: 'center' }}>{title}</Title><Paragraph style={{ textAlign: 'center' }}>{description}</Paragraph>
-    <Text style={styles.email}>{session?.user?.email}</Text><Button title="Check again" onPress={refreshAccount} icon="refresh-outline" /><Button title="Sign out" variant="quiet" onPress={logout} />
+    <Text style={styles.email}>{session?.user?.email}</Text>
   </Card></View></Screen>;
 }
 const styles = StyleSheet.create({ page: { flex: 1 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center' }, card: { width: '100%', maxWidth: 440, gap: 19 },

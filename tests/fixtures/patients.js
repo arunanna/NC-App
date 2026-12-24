@@ -1,6 +1,6 @@
 export const DEMO_USER = { uid: 'demo-clinician', email: 'demo@example.invalid' };
 export const DEMO_PROFILE = { name: 'Demo Clinician', email: DEMO_USER.email, role: 'client', emailVerified: true,
-  designation: 'Consultant', department: 'Neurology', hospitalName: 'Sample Medical Centre', branch: 'Demo city', phoneNumber: '' };
+  designation: 'Consultant', department: 'Neurology', hospitalName: 'Sample Medical Centre', branch: 'Demo city', phoneNumber: '+1 202 555 0101' };
 
 const base = { owner: DEMO_USER.uid, referringCentre: 'Sample Medical Centre', physicianName: 'Demo Clinician',
   syndromeAetiology: 'Focal epilepsy', seizureFrequency: 'Recorded in the clinical history', numAsmsTried: 2,

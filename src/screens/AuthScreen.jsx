@@ -21,7 +21,7 @@ export default function AuthScreen() {
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
-  return <Screen contentStyle={styles.page}>
+  return <Screen contentStyle={styles.page} footerStyle={{maxWidth: 440}} footer={<Button title={reset ? 'Send reset link' : 'Sign in'} onPress={submit} busy={busy} disabled={!servicesAvailable} />}>
     <View style={styles.layout}>
       <View style={styles.brand}><Brand /></View>
       <View style={styles.form}>
@@ -34,7 +34,6 @@ export default function AuthScreen() {
         {!!config.error && <Message>{config.error}</Message>}
         <Field label="Email address" placeholder="you@hospital.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" value={email} onChangeText={setEmail} onBlur={() => setEmail(value => value.trim())} returnKeyType={reset ? 'done' : 'next'} onSubmitEditing={reset ? submit : () => passwordRef.current?.focus()} editable={servicesAvailable && !busy} />
         {!reset && <Field ref={passwordRef} label="Password" placeholder="Enter your password" secureTextEntry autoCapitalize="none" autoComplete="current-password" value={password} onChangeText={setPassword} editable={servicesAvailable && !busy} onSubmitEditing={submit} />}
-        <Button title={reset ? 'Send reset link' : 'Sign in'} onPress={submit} busy={busy} disabled={!servicesAvailable} />
         <Button title={reset ? 'Back to sign in' : 'Forgot password?'} variant="quiet" onPress={() => { setReset(!reset); setError(''); setSuccess(''); }} disabled={busy || !servicesAvailable} />
 
       </View>

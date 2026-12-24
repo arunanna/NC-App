@@ -11,8 +11,9 @@ const FieldFocusContext = createContext(null);
 export function Icon({ name, size = 20, color = colors.muted, ...props }) { return <Ionicons name={name} size={size} color={color} {...props} />; }
 export function Brand({ small = false }) { return <Image source={require('../../assets/neuroclarity-logo.png')} resizeMode="contain" accessibilityLabel="NeuroClarity" style={{ width: small ? 145 : 183, height: small ? 36 : 48 }} />; }
 
-export function Screen({ children, scroll = true, style, contentStyle, ...props }) {
+export function Screen({ children, scroll = true, style, contentStyle, footer, footerStyle, ...props }) {
   const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scrollRef = useRef(null);
   const viewportRef = useRef(null);
   const scrollY = useRef(0);
@@ -36,16 +37,18 @@ export function Screen({ children, scroll = true, style, contentStyle, ...props 
     requestAnimationFrame(revealFocus);
   }, [revealFocus]);
   useEffect(() => {
-    const listener = Keyboard.addListener('keyboardDidShow', () => requestAnimationFrame(revealFocus));
-    return () => listener.remove();
+    const show = Keyboard.addListener('keyboardDidShow', () => {setKeyboardVisible(true); requestAnimationFrame(revealFocus);});
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {show.remove(); hide.remove();};
   }, [revealFocus]);
-  const container = <FieldFocusContext.Provider value={focusField}><View style={[styles.content, contentStyle]}>{children}</View></FieldFocusContext.Provider>;
+  const container = <FieldFocusContext.Provider value={focusField}><View style={[styles.content, !!footer && {paddingBottom: 12}, contentStyle]}>{children}</View></FieldFocusContext.Provider>;
   return <SafeAreaView style={[styles.screen, style]} edges={['left', 'right']}>
     <KeyboardAvoidingView style={{flex: 1}} keyboardVerticalOffset={insets.top} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <View ref={viewportRef} style={{flex: 1}} onLayout={() => requestAnimationFrame(revealFocus)}>
     {scroll ? <ScrollView ref={scrollRef} onContentSizeChange={revealFocus} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} {...props} scrollEventThrottle={16} onScroll={event => {scrollY.current = event.nativeEvent.contentOffset.y; props.onScroll?.(event);}}>{container}</ScrollView>
       : <View style={[styles.scroll, { flex: 1 }]}>{container}</View>}
     </View>
+    {!!footer && <View style={styles.footerWrap}><View testID="screen-footer" style={[styles.footer, {paddingBottom: keyboardVisible ? 12 : Math.max(insets.bottom, 12)}, footerStyle]}>{footer}</View></View>}
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
@@ -67,14 +70,14 @@ export function Title({ children, style }) { return <Text accessibilityRole="hea
 export function Paragraph({ children, style, ...props }) { return <Text style={[styles.paragraph, style]} {...props}>{children}</Text>; }
 export function SectionTitle({ title, subtitle, aside }) { return <View style={styles.sectionHeader}><View style={{ flex: 1 }}><Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>{!!subtitle && <Paragraph style={{ fontSize: 12, marginTop: 4 }}>{subtitle}</Paragraph>}</View>{aside}</View>; }
 
-export const Field = React.forwardRef(function Field({ label, error, style, onFocus, onBlur, secureTextEntry = false, ...props }, ref) {
+export const Field = React.forwardRef(function Field({ label, error, style, inputStyle, onFocus, onBlur, secureTextEntry = false, ...props }, ref) {
   const inputRef = useRef(null);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const focusField = useContext(FieldFocusContext);
   useImperativeHandle(ref, () => inputRef.current);
   return <View style={[{ gap: 8 }, style]}>
   <Text style={styles.fieldLabel}>{label}</Text><View style={{position: 'relative'}}><TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={colors.faint}
-    style={[styles.input, error && { borderColor: colors.red }, secureTextEntry && {paddingRight: 54}]} {...props} secureTextEntry={secureTextEntry && !passwordVisible} onFocus={event => {focusField?.(inputRef.current); onFocus?.(event);}} onBlur={event => {focusField?.(null); onBlur?.(event);}} />
+    style={[styles.input, inputStyle, error && { borderColor: colors.red }, secureTextEntry && {paddingRight: 54}]} {...props} secureTextEntry={secureTextEntry && !passwordVisible} onFocus={event => {focusField?.(inputRef.current); onFocus?.(event);}} onBlur={event => {focusField?.(null); onBlur?.(event);}} />
     {secureTextEntry && <Pressable accessibilityRole="button" accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'} disabled={props.editable === false} onPress={() => setPasswordVisible(value => !value)} style={{position: 'absolute', right: 2, top: 0, bottom: 0, width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center'}}><Icon name={passwordVisible ? 'eye-off-outline' : 'eye-outline'} size={22} /></Pressable>}
   </View>
   {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
@@ -103,6 +106,7 @@ export function NoticeModal() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background }, scroll: { flexGrow: 1, alignItems: 'center' },
   content: { width: '100%', maxWidth: 960, paddingHorizontal: 22, paddingBottom: 32, paddingTop: 17, gap: 22 },
+  footerWrap: {alignItems: 'center', backgroundColor: colors.background}, footer: {width: '100%', maxWidth: 960, paddingHorizontal: 22, paddingTop: 12, gap: 10},
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 20, ...shadow },
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.7, color: colors.goldDark, textTransform: 'uppercase' },
   title: { color: colors.ink, fontSize: 30, fontWeight: '600', letterSpacing: -0.8, lineHeight: 38 },

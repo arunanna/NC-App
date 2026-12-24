@@ -26,7 +26,8 @@ export function resolveConfig(input = {}) {
   if (!['development', 'production'].includes(environment)) return { ...config, connected: false, error: 'Choose demo or development in config/local.json.' };
   if (environment === 'production' && input.productionBuild !== true) return { ...config, connected: false, error: 'Production requires an explicitly authorized release build.' };
   if (!isSafeUrl(config.apiBaseUrl, environment)) return { ...config, connected: false, error: 'Set a valid HTTPS development API URL in config/local.json.' };
-  if (Object.values(config.firebase).some(value => typeof value !== 'string' || !value.trim())) return { ...config, connected: false, error: 'Complete the public Firebase configuration in config/local.json.' };
+  if (Object.keys(EMPTY_CONFIG.firebase).some(key => typeof config.firebase[key] !== 'string' || !config.firebase[key].trim())) return { ...config, connected: false, error: 'Complete the public Firebase configuration in config/local.json.' };
+  if (config.firebase.storageBucket && !/^[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]$/.test(config.firebase.storageBucket)) return {...config, connected: false, error: 'Set a valid public Firebase Storage bucket name.'};
   if (config.longRequestsBaseUrl && !isSafeUrl(config.longRequestsBaseUrl, environment)) return {...config, connected: false, error: 'Set a valid HTTPS document-reading service URL.'};
   if (config.passwordResetUrl && !isSafeUrl(config.passwordResetUrl, environment)) return { ...config, connected: false, error: 'The password-reset function URL must use HTTPS.' };
   return { ...config, connected: true, error: null };

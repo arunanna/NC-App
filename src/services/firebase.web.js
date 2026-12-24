@@ -10,5 +10,5 @@ export function getFirebase(config) {
   catch (error) { if (error.code !== 'auth/already-initialized') throw error; auth = getAuth(app); }
   try { db = initializeFirestore(app, { localCache: memoryLocalCache() }); }
   catch { db = getFirestore(app); }
-  return { auth, db };
+  return { app, auth, db };
 }

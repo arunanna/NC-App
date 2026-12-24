@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
-import { dateLabel, initials, releasedReports, STATUS_OPTIONS, text } from '../domain/patients';
+import { dateLabel, releasedReports, STATUS_OPTIONS, text } from '../domain/patients';
 import { Brand, Button, Card, EmptyState, Icon, Loading, Message, Screen, StatusChip } from '../ui/components';
 import { colors } from '../ui/theme';
+import {profilePhotoUrl} from '../domain/profile';
 
 function PatientCard({ patient, onPress }) {
   const reports = releasedReports(patient);
@@ -19,6 +20,8 @@ function PatientCard({ patient, onPress }) {
 
 export default function PatientsScreen({ navigation }) {
   const { session, listPatients, recordPatients } = useApp();
+  const [failedPhoto, setFailedPhoto] = useState('');
+  const photoURL = profilePhotoUrl(session.profile?.photoURL || session.user.photoURL);
   const [search, setSearch] = useState(''); const [query, setQuery] = useState(''); const [status, setStatus] = useState('all');
   const [patients, setPatients] = useState([]); const [nextCursor, setNextCursor] = useState(null); const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true); const [loadingMore, setLoadingMore] = useState(false); const [error, setError] = useState('');
@@ -43,17 +46,21 @@ export default function PatientsScreen({ navigation }) {
     load();
     return () => { requestId.current += 1; controller.current?.abort(); };
   }, [load]));
-  const name = text(session.profile?.name, 'Doctor').replace(/^Dr\.?\s+/i, '');
+  const searchField = <View style={[styles.search, Platform.OS === 'ios' && styles.bottomSearch]}><Icon name="search-outline" size={20} /><TextInput accessibilityLabel="Search patient or MRN" placeholder="Search patient or MRN" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={styles.searchInput} autoCorrect={false} returnKeyType="search" />{!!search && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close-circle" size={20} /></Pressable>}</View>;
   const header = <View style={styles.headerContent}>
-    <View style={styles.topbar}><Brand small /><Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => navigation.getParent()?.navigate('Account')} style={styles.avatar}><Text style={styles.avatarText}>{initials(name)}</Text></Pressable></View>
-    <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>Patients</Text><Button title="Register patient" icon="add-outline" variant="secondary" onPress={() => navigation.navigate('RegisterPatient')} style={{ minHeight: 40, paddingVertical: 8, paddingHorizontal: 12 }} /></View>
-    <View style={styles.search}><Icon name="search-outline" size={19} /><TextInput accessibilityLabel="Search patient or MRN" placeholder="Search patient or MRN" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={styles.searchInput} autoCorrect={false} returnKeyType="search" />{!!search && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={{ padding: 4 }}><Icon name="close-circle" size={18} /></Pressable>}</View>
+    <View style={styles.topbar}><Brand small /><View style={styles.headerActions}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open notifications" onPress={() => navigation.getParent()?.navigate('Inbox')} style={({pressed}) => [styles.headerIcon, pressed && styles.pressed]}><Icon name="notifications-outline" size={23} color={colors.ink} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={() => navigation.getParent()?.navigate('Account')} style={({pressed}) => [styles.headerIcon, styles.profileIcon, pressed && styles.pressed]}>{photoURL && failedPhoto !== photoURL ? <Image accessibilityLabel="Your profile photo" source={{uri: photoURL}} style={styles.profilePhoto} onError={() => setFailedPhoto(photoURL)} /> : <Icon name="person-circle-outline" size={27} color={colors.goldDark} />}</Pressable>
+    </View></View>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>Patients</Text>
+    {Platform.OS !== 'ios' && searchField}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>{STATUS_OPTIONS.map(option => <Pressable accessibilityRole="button" accessibilityState={{ selected: status === option.value }} key={option.value} onPress={() => setStatus(option.value)} style={[styles.filter, status === option.value && styles.filterActive]}><Text style={[styles.filterText, status === option.value && styles.filterTextActive]}>{option.label}</Text></Pressable>)}</ScrollView>
     {!!error && <Message>{error}</Message>}
   </View>;
-  return <Screen scroll={false} contentStyle={styles.screenContent}>
-    <FlatList data={loading ? [] : patients} keyExtractor={patient => patient.id} renderItem={({ item }) => <PatientCard patient={item} onPress={() => navigation.navigate('PatientDetail', { patientId: item.id })} />}
-      ListHeaderComponent={header} ItemSeparatorComponent={() => <View style={{ height: 12 }} />} keyboardShouldPersistTaps="handled"
+  return <Screen scroll={false} contentStyle={styles.screenContent} footer={<>{Platform.OS === 'ios' && searchField}<Button title="Add new patient" icon="add-outline" onPress={() => navigation.navigate('RegisterPatient')} style={styles.addPatient} /></>}>
+    {header}
+    <FlatList style={{flex: 1}} data={loading ? [] : patients} keyExtractor={patient => patient.id} renderItem={({ item }) => <PatientCard patient={item} onPress={() => navigation.navigate('PatientDetail', { patientId: item.id })} />}
+      ItemSeparatorComponent={() => <View style={{ height: 12 }} />} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       showsVerticalScrollIndicator={false} contentContainerStyle={styles.list} onRefresh={() => load()} refreshing={loading && patients.length > 0}
       ListEmptyComponent={loading ? <Loading label="Loading your patients…" /> : <EmptyState title={error ? 'Patients could not be loaded' : 'No patients found'} message={error ? 'Check your connection and try again.' : query || status !== 'all' ? 'Try a different name, MRN, or processing status.' : 'Patients added on the NeuroClarity website will appear here.'} action={error ? <Button title="Try again" onPress={() => load()} variant="secondary" icon="refresh-outline" /> : null} />}
       ListFooterComponent={<View style={styles.listFooter}>{!loading && hasNext && <Button title="Load more patients" variant="secondary" onPress={() => load(nextCursor)} busy={loadingMore} icon="add-outline" />}{!loading && patients.length > 0 && <Text style={styles.endText}>{hasNext ? `${patients.length} patients loaded · more available` : `${patients.length} ${patients.length === 1 ? 'patient' : 'patients'} in this view`}</Text>}{!!error && patients.length > 0 && <Button title="Retry loading" variant="quiet" onPress={() => load(nextCursor)} />}</View>} />
@@ -61,15 +68,14 @@ export default function PatientsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  screenContent: { flex: 1, gap: 0, paddingTop: 0, paddingBottom: 0 }, list: { paddingBottom: 24 }, headerContent: { gap: 12, paddingTop: 8, paddingBottom: 12 },
-  topbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, avatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.goldLight, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E8DCBE' }, avatarText: { fontSize: 11, fontWeight: '700', color: colors.goldDark },
-  greeting: { gap: 8, paddingTop: 6 }, summary: { backgroundColor: '#EEF2EB', borderRadius: 18, padding: 19, gap: 20, borderWidth: 1, borderColor: '#E1E8DD' },
-  summaryIntro: { flexDirection: 'row', gap: 10, alignItems: 'center' }, summaryIcon: { width: 39, height: 39, borderRadius: 12, backgroundColor: '#FFF', justifyContent: 'center', alignItems: 'center' },
-  summaryTitle: { fontSize: 14, fontWeight: '600', color: colors.ink }, summarySubtitle: { fontSize: 11, color: colors.muted, marginTop: 3 }, stats: { flexDirection: 'row' }, stat: { flex: 1, gap: 4, paddingLeft: 3 },
-  statNumber: { color: colors.ink, fontSize: 27, fontWeight: '600', letterSpacing: -0.8 }, statLabel: { color: colors.muted, fontSize: 11 },
-  sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }, sectionTitle: { color: colors.ink, fontSize: 20, fontWeight: '600', letterSpacing: -0.4 },
-  subtleTag: { flexDirection: 'row', alignItems: 'center', gap: 5 }, subtleTagText: { fontSize: 10, color: colors.goldDark },
+  screenContent: { flex: 1, gap: 0, paddingTop: 0, paddingBottom: 0 }, list: { paddingBottom: 16 }, headerContent: { gap: 14, paddingTop: 8, paddingBottom: 16 },
+  topbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, headerActions: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  headerIcon: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF', borderWidth: 1, borderColor: colors.line}, profileIcon: {backgroundColor: colors.goldLight, borderColor: '#E8DCBE'}, pressed: {opacity: 0.7},
+  profilePhoto: {width: 42, height: 42, borderRadius: 21, resizeMode: 'cover'},
+  sectionTitle: { color: colors.ink, fontSize: 26, fontWeight: '600', letterSpacing: -0.6 },
   search: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: '#FFF', paddingHorizontal: 14, minHeight: 48, gap: 10 }, searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 14, paddingVertical: 12, outlineStyle: 'none' },
+  bottomSearch: {minHeight: 52, borderRadius: 26, paddingLeft: 18, shadowColor: colors.ink, shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: {width: 0, height: 3}}, clearSearch: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10},
+  addPatient: {minHeight: 52, borderRadius: 16, width: '100%'},
   filters: { gap: 8 }, filter: { paddingHorizontal: 13, paddingVertical: 10, borderRadius: 9, backgroundColor: '#FFF', borderWidth: 1, borderColor: colors.line }, filterActive: { borderColor: colors.ink, backgroundColor: colors.ink }, filterText: { color: colors.muted, fontSize: 11, fontWeight: '500' }, filterTextActive: { color: '#FFF' },
   patientCard: { padding: 14, gap: 10 }, patientTop: { flexDirection: 'row', alignItems: 'center', gap: 12 }, patientAvatar: { width: 43, height: 43, borderRadius: 13, backgroundColor: '#F4F2E9', alignItems: 'center', justifyContent: 'center' },
   patientName: { color: colors.ink, fontSize: 15, fontWeight: '600', letterSpacing: -0.2 }, patientMeta: { fontSize: 11, color: colors.muted }, patientMiddle: { flexDirection: 'row', gap: 12, alignItems: 'center', flexWrap: 'wrap' },

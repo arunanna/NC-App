@@ -2,12 +2,70 @@
 
 The app owns mobile presentation, Firebase client authentication and adapters.
 The shared web/Firebase repo owns APIs, rules, workflow transitions and storage.
-Navigation is Patients (registry/detail/registration), Inbox and Account.
+Navigation uses a root stack for Patients (registry/detail/registration), Inbox
+and Account, with Settings opened from Profile. The registry has fixed top-right notification and profile icons
+and a full-width bottom registration button. iOS search is docked above that
+button with keyboard avoidance and bottom safe-area spacing; Android/web search
+remains above the list. Inbox and Account return to the preserved patient stack.
+Profile has a compact editable form for the same allowlisted fields as web:
+`name`, `phoneNumber`, `designation`, `department` (Speciality), `hospitalName`
+and `branch` (City). Save trims/bounds the values, requires a name, refreshes the
+approved profile and preserves the current workspace. A Firestore transaction
+rechecks approval, role and exact email binding before updating only those six
+fields on the caller's existing user document. It cannot alter email, approval,
+role, photo or storage plan, and it does not queue offline writes. The signed-in
+auth user's email is authoritative and read-only. Failed saves retain the draft;
+Settings pushes over Profile so unsaved edits survive the return trip.
+GET `/api/storage-usage` provides current-account uploaded-patient bytes,
+allowance and plan in a compact summary strip. Focus/session changes invalidate pending reads. Loading or
+failed reads never display invented zero usage; failed reads can be retried.
+
+Photos use the existing `profile-images/{uid}/{13-digit timestamp}_avatar-*`
+Firebase Storage path, allowed image types and 5-MiB limit. Only public
+`firebase.storageBucket` is added to Expo config; the matching validated Android
+registration may supply that bucket when it is omitted. Uploading uses bounded
+byte arrays and cancels on leaving the screen. Before committing only `photoURL`,
+a Firestore transaction rechecks the current account's profile, approval, role
+and exact email binding. It does not queue writes while offline. Session checks
+discard old-account completions, and temporary native/web photo copies are
+cleaned after selection/upload. A replaced photo is deleted only from the same
+bucket and exact owner's profile-image leaf. An uncertain profile write retains
+the new object because it may already be referenced. Production uploads are not
+exercised by the synthetic harness; it keeps photo bytes in local fixture state.
+
+Settings groups Update password, support actions and sign-out, without a push
+notification preference. Support links use `https://wa.me/9677688959`,
+`tel:+9677688959` and `mailto:support@neuroclarity.ai`. They open only on a user
+tap and include no patient details or prefilled message. WhatsApp follows its
+[official click-to-chat format](https://faq.whatsapp.com/5913398998672934/).
 AppContext enforces current-account session boundaries and fresh authorizations.
 Patient records, signed URLs, report passwords and registration drafts are not
 persisted in application storage. Native auth uses encrypted SecureStore; web
-preview authentication is memory-only. No public demo session or profile editor
-is present. The synthetic browser harness is a separate development-only entry.
+preview authentication is memory-only. No public demo session is present.
+The synthetic harness is a separate development-only
+entry and never uploads photos to backend storage.
+
+## Password update and screen actions
+
+Settings opens a dedicated Update password form with old password, new password
+and confirmation. Values remain masked, are never trimmed, and are cleared on
+success or leaving the screen. The form requires at least eight characters,
+matching confirmation and a password different from the old one. Firebase's
+configured password policy remains authoritative. The provider uses
+`reauthenticateWithCredential` with the current authenticated email and old
+password, then rechecks the approved mobile session before `updatePassword`.
+Account changes, revocation or cancellation stop the flow before a new write.
+This follows the [Firebase password-update flow](https://firebase.google.com/docs/auth/web/manage-users#set_a_users_password).
+Credentials never enter Firestore, application persistence, backend API bodies,
+logs or test artifacts containing real credentials. Forgot-password recovery
+on the signed-out screen remains a separate email-link flow.
+
+Shared Screen footers keep main action buttons full-width at the bottom of the
+viewport, outside scrolling content and above the keyboard, with bottom safe-area
+spacing. They cover sign-in/recovery, account access, Patients (including iOS
+bottom search), registration save, profile save, Settings sign-out, password
+update and Inbox retry/pagination. Contextual file actions are stacked full-width
+at the end of each file card; navigation icons remain in screen headers.
 
 ## APIs
 
@@ -54,7 +112,7 @@ one referral being saved against another original document.
 The patient registry reloads on navigation focus while preserving search and
 status filters; blur invalidates/aborts the previous request. Inbox open actions
 are scoped to the current focus period, so a delayed read acknowledgement
-cannot redirect the user after they leave the tab.
+cannot redirect the user after they leave the screen.
 
 ## PDF and attachment behavior
 

@@ -1,16 +1,32 @@
 # NeuroClarity mobile
 
 A React Native / Expo clinician companion sharing the existing NeuroClarity
-backend. JavaScript/JSX. Main navigation: **Patients · Inbox · Account**.
+backend. JavaScript/JSX. Patients is the main screen; the top-right notification
+and profile icons open Inbox and Account. A fixed full-width **Add new patient**
+button opens registration. iOS patient search sits above that button; Android
+and web keep search above the list. There is no bottom tab bar.
 
 Included: compact sign-in/reset; searchable/status-filtered patient registry;
 read-only clinical summary and collapsible populated clinical sections;
 distinct approved analysis, uploaded and EPIC reports; in-app PDF reading with
 page navigation and zoom; original-file saving; document attachments from files,
 camera and photos; quick patient registration with optional referral autofill;
-persistent case inbox; and opt-in device status alerts. Account includes
-identity, reset, notification preference and sign-out; no profile editor or
-public demo entry remains. NC Studio and raw imaging remain website workflows.
+persistent case inbox. Profile shows the clinician's name, authenticated email,
+phone, designation, speciality, hospital/affiliation, city and storage usage.
+Profile photos can be uploaded or changed (JPEG/PNG/WebP/GIF, up to 5 MiB), and
+also appear in the main screen's profile icon. The compact profile form saves
+name, phone, designation, speciality, hospital/affiliation and city. Email stays
+read-only and bound to the authenticated account. Storage is a small summary
+strip. The profile's gear opens Settings for Update password, support via
+WhatsApp/phone/email, and sign-out. Unsaved edits survive a visit to Settings.
+Push notification preferences are not shown. NC Studio and raw imaging remain
+website workflows.
+
+Update password asks for old, new and confirmation values, reauthenticates the
+current account and applies Firebase's password policy. Forgotten-password
+recovery remains available before sign-in. Main actions use full-width bottom
+footers with safe-area spacing and keyboard avoidance: sign-in/recovery,
+account access, patient registration, profile save, password update and sign-out.
 
 Quick registration creates a **saved draft**, not an analysis submission.
 Clinicians review core fields; the original referral remains attached. PDF,
@@ -25,6 +41,11 @@ never add Admin SDK, AWS, service-account or model credentials. Production
 requires `environment: "production"` and `NC_MOBILE_PRODUCTION_BUILD=1`.
 The Firebase project must match the API origin. `longRequestsBaseUrl` supplies
 the direct SSR HTTPS base for longer document-reading requests.
+Profile photos use the same Firebase Storage bucket as web. Set the public
+`firebase.storageBucket` name, or use the matching validated Android client
+registration's `project_info.storage_bucket`. A missing bucket disables photo
+uploading without blocking sign-in. No storage rules or backend changes are
+required; existing owner/approval checks remain authoritative.
 
 ```
 npm start

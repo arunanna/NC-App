@@ -23,16 +23,16 @@ export default function InboxScreen({navigation}) {
     const id = ++openRequest.current;
     const current = () => active.current && focused.current && id === openRequest.current;
     setOpening(item.id); setError('');
-    try {await markInboxRead(item.id); if (!current()) return; setItems(previous => previous.map(value => value.id === item.id ? {...value, readAt: new Date().toISOString()} : value)); navigation.navigate('Patients', {screen: 'PatientDetail', params: {patientId: item.patientId}});}
+    try {await markInboxRead(item.id); if (!current()) return; setItems(previous => previous.map(value => value.id === item.id ? {...value, readAt: new Date().toISOString()} : value)); navigation.popTo('Patients', {screen: 'PatientDetail', params: {patientId: item.patientId}});}
     catch {if (current()) setError('This update could not be opened. Refresh the inbox and try again.');}
     finally {if (current()) setOpening('');}
   };
-  return <Screen refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load()} />}>
+  return <Screen refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load()} />} footer={error ? <Button title="Retry inbox" variant="secondary" onPress={() => load()} /> : cursor ? <Button title="Load more updates" variant="secondary" busy={loading} onPress={() => load(cursor)} /> : null}>
+    <Button title="Back to patients" icon="arrow-back" variant="quiet" onPress={() => navigation.popTo('Patients')} style={{alignSelf: 'flex-start'}} />
     <Title>Inbox</Title><Paragraph>Case updates and released reports.</Paragraph>
-    {!!error && <><Message>{error}</Message><Button title="Retry inbox" variant="secondary" onPress={() => load()} /></>}
+    {!!error && <Message>{error}</Message>}
     {loading && !items.length ? <Loading label="Loading inbox…" /> : !items.length && !error ? <EmptyState title="No updates yet" message="New case updates will appear here and remain available across sessions." /> : items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Open update for ${text(item.patientName, 'patient')}`} disabled={!!opening} onPress={() => open(item)}>
       <Card style={{gap: 9, borderColor: item.readAt ? colors.line : colors.gold}}><View style={{flexDirection: 'row', gap: 8, alignItems: 'center'}}><Text style={{flex: 1, fontWeight: '600', color: colors.ink}}>{item.kind === 'report-ready' ? 'Analysis report released' : 'Case status updated'}</Text>{!item.readAt && <Text style={{color: colors.goldDark, fontSize: 11}}>Unread</Text>}</View><Text>{text(item.patientName, 'Patient')}</Text><Paragraph>{item.kind === 'report-ready' ? 'Open this patient to view the approved report.' : statusLabel(item.toStatus)}</Paragraph><Paragraph>{dateLabel(item.createdAt)}</Paragraph></Card>
     </Pressable>)}
-    {!!cursor && <Button title="Load more updates" variant="secondary" busy={loading} onPress={() => load(cursor)} />}
   </Screen>;
 }
