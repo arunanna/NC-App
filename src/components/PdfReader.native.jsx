@@ -2,12 +2,9 @@ import React, {useEffect, useRef, useState} from 'react';
 import {KeyboardAvoidingView, Platform, ScrollView, Modal, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import Pdf from 'react-native-pdf';
-import * as FileSystem from 'expo-file-system/legacy';
-import {previewCacheDirectory, ensurePreviewCache, removePreviewFile} from '../services/pdfCache';
-import {createPdfPreviewLoader} from '../domain/pdfPreview';
+import {prepareMediaPreview} from '../services/mediaPreview';
 import {Button, Field, Loading, Message} from '../ui/components';
 import {colors} from '../ui/theme';
-const load = createPdfPreviewLoader({downloadFile: FileSystem.downloadAsync, removeFile: removePreviewFile, cacheDirectory: previewCacheDirectory, prepareDirectory: ensurePreviewCache});
 
 export default function PdfReader({preview, onClose, assertCurrent}) {
   const insets = useSafeAreaInsets();
@@ -16,7 +13,7 @@ export default function PdfReader({preview, onClose, assertCurrent}) {
   const reader = useRef(null);
   useEffect(() => {
     let active = true; let resource;
-    load(preview.url, () => {if (!active) throw new Error('Reader closed.'); assertCurrent();})
+    prepareMediaPreview(preview, 'pdf', () => {if (!active) throw new Error('Reader closed.'); assertCurrent();})
       .then(value => {resource = value; if (active) setLocal(value.uri); else value.cleanup();})
       .catch(() => {if (active) setError('The PDF could not be opened. Close this reader and try again.');});
     return () => {active = false; resource?.cleanup();};

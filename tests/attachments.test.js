@@ -55,3 +55,52 @@ test('admin-only clinical-report category is rejected before any upload traffic'
     ensureCurrent() {}, api: async () => {calls++;}, putFile: async () => {calls++;}}), /Only admins/);
   assert.equal(calls, 0);
 });
+
+test('mixed inputs keep independent video/document limits and category contracts', async () => {
+  const {validateInput} = await import('../src/domain/attachments.js');
+  assert.throws(() => validateAttachment({name: 'seizure.mp4', size: 10})); // Registration stays documents-only.
+  assert.equal(validateInput({name: 'seizure.MOV', size: 500 * 1024 ** 2}).kind, 'video');
+  assert.throws(() => validateInput({name: 'seizure.mp4', size: 500 * 1024 ** 2 + 1}), /500 MB/);
+  const video = {...validateInput({name: 'semiology.mp4', size: 40 * 1024 ** 2}), category: 'semiology'};
+  const document = file(); const calls = [];
+  await uploadAttachments({patientId: 'p', uid: 'u', entries: [document, video], existingCount: 49, existingVideoCount: 9,
+    ensureCurrent() {}, putFile: async () => {}, api: async (path, options) => {const body = JSON.parse(options.body); calls.push([path, body]); return path === '/api/upload-url' ? presign(body.fileName) : {};}});
+  assert.equal(calls[1][0], '/api/patients/p/documents');
+  assert.equal(calls[3][0], '/api/patients/p/videos');
+  assert.equal(calls[3][1].videos[0].category, 'semiology');
+  assert.equal(calls[3][1].videos[0].contentType, 'video/mp4');
+  assert.equal(Object.hasOwn(calls[3][1].videos[0], 'type'), false);
+});
+
+test('an invalid video category or full video list prevents the whole mixed batch before traffic', async () => {
+  const {validateInput} = await import('../src/domain/attachments.js');
+  let calls = 0;
+  const video = {...validateInput({name: 'video.mp4', size: 10}), category: 'referral'};
+  const args = {patientId: 'p', uid: 'u', entries: [file(), video], ensureCurrent() {}, api: async () => {calls++;}, putFile: async () => {calls++;}};
+  await assert.rejects(uploadAttachments(args), /video category/);
+  video.category = 'eeg';
+  await assert.rejects(uploadAttachments({...args, existingVideoCount: 10}), /10 videos/);
+  await assert.rejects(uploadAttachments({...args, existingCount: 50}), /50 documents/);
+  assert.equal(calls, 0);
+});
+
+test('video finalization retries reuse the key at capacity and reject foreign retry keys', async () => {
+  const {validateInput} = await import('../src/domain/attachments.js');
+  const video = {...validateInput({name: 'video.mp4', size: 10}), category: 'veeg'};
+  let puts = 0; let failed = false; const calls = [];
+  const args = {patientId: 'p', uid: 'u', entries: [video], ensureCurrent() {}, putFile: async () => {puts++;},
+    api: async (path, options) => {calls.push(path); if (path === '/api/upload-url') return presign('video.mp4'); if (!failed) {failed = true; throw new Error('response lost');} assert.equal(JSON.parse(options.body).videos[0].category, 'veeg'); return {};}};
+  await assert.rejects(uploadAttachments(args), /response lost/);
+  await uploadAttachments({...args, existingVideoCount: 10, existingVideoKeys: [video.uploaded.s3Key]});
+  assert.equal(puts, 1); assert.deepEqual(calls, ['/api/upload-url', '/api/patients/p/videos', '/api/patients/p/videos']);
+  video.attached = false; video.uploaded.s3Key = 'clients/foreign/video.mp4';
+  await assert.rejects(uploadAttachments(args), /does not belong/);
+});
+
+test('cancelling a video PUT prevents patient finalization', async () => {
+  const {validateInput} = await import('../src/domain/attachments.js');
+  const entry = {...validateInput({name: 'video.mp4', size: 10}), category: 'other'}; const paths = [];
+  await assert.rejects(uploadAttachments({patientId: 'p', uid: 'u', entries: [entry], ensureCurrent() {},
+    api: async path => {paths.push(path); return presign('video.mp4');}, putFile: async () => {entry.cancelled = true;}}), /cancelled/);
+  assert.deepEqual(paths, ['/api/upload-url']);
+});

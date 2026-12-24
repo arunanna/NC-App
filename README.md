@@ -7,10 +7,14 @@ button opens registration. iOS patient search sits above that button; Android
 and web keep search above the list. There is no bottom tab bar.
 
 Included: compact sign-in/reset; searchable/status-filtered patient registry;
-read-only clinical summary and collapsible populated clinical sections;
-distinct approved analysis, uploaded and EPIC reports; in-app PDF reading with
-page navigation and zoom; original-file saving; document attachments from files,
-camera and photos; quick patient registration with optional referral autofill;
+compact demographics and a two-line clinical summary above Inputs/Outputs
+tabs; full clinical details in a separate sheet; categorized PDF, image and
+video uploads; a gallery with PDF first pages and directly tappable photo/video thumbnails;
+swipeable full-screen viewing with photo pan, pinch/double-tap zoom, Fit reset,
+and separate top Share and Save actions;
+released analysis and EPIC reports; in-app PDF reading with
+page navigation and zoom; original-file download/sharing from the native system sheet; files,
+camera and photo/video library selection; quick patient registration with optional referral autofill;
 persistent case inbox. Profile shows the clinician's name, authenticated email,
 phone, designation, speciality, hospital/affiliation, city and storage usage.
 Profile photos can be uploaded or changed (JPEG/PNG/WebP/GIF, up to 5 MiB), and

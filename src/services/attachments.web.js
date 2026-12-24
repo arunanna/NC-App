@@ -1,12 +1,13 @@
-import { DOCUMENT_MIME, validateAttachment } from '../domain/attachments';
-export async function pickAttachments(source) {
+import { DOCUMENT_MIME, VIDEO_MIME, validateAttachment, validateInput } from '../domain/attachments';
+export async function pickAttachments(source, {includeVideos = false} = {}) {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input'); input.type = 'file'; input.multiple = source !== 'camera';
-    input.accept = source === 'files' ? Object.keys(DOCUMENT_MIME).map(extension => `.${extension}`).join(',') : 'image/jpeg,image/png,image/gif,image/webp';
+    const extensions = source === 'videos' && includeVideos ? VIDEO_MIME : {...DOCUMENT_MIME, ...(includeVideos ? VIDEO_MIME : {})};
+    input.accept = source === 'files' || source === 'videos' ? Object.keys(extensions).map(extension => `.${extension}`).join(',') : 'image/jpeg,image/png,image/gif,image/webp';
     if (source === 'camera') input.setAttribute('capture', 'environment');
     input.oncancel = () => resolve([]);
     input.onchange = () => {
-      try { resolve(Array.from(input.files || []).map(file => ({...validateAttachment({name: file.name, size: file.size}), file, id: `${file.name}-${file.lastModified}-${Math.random()}`, type: ''}))); }
+      try { resolve(Array.from(input.files || []).map(file => ({...(includeVideos ? validateInput : validateAttachment)({name: file.name, size: file.size}), file, id: `${file.name}-${file.lastModified}-${Math.random()}`, type: ''}))); }
       catch (error) { reject(error); }
     };
     input.click();

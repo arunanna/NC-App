@@ -76,3 +76,13 @@ test('uploaded clinical reports are grouped as reports with ownership and deleti
     assert.equal(canOpenFile(record, draft.s3Key, 'doctor'), false);
   }
 });
+
+test('video access requires the current patient list, ownership and availability', () => {
+  const key = 'clients/u/inputs/semiology.mp4';
+  const patient = {status: 'pending', videos: [{name: 'semiology.mp4', s3Key: key}, {name: 'scan.nii.gz', s3Key: 'clients/u/raw/scan.nii.gz'}]};
+  assert.equal(canOpenFile(patient, key, 'u'), true);
+  assert.equal(canOpenFile(patient, key, 'another'), false);
+  assert.equal(canOpenFile({...patient, videos: []}, key, 'u'), false);
+  assert.equal(canOpenFile({...patient, deletionState: 'pending'}, key, 'u'), false);
+  assert.equal(canOpenFile(patient, 'clients/u/raw/scan.nii.gz', 'u'), false);
+});

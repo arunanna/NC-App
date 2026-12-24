@@ -119,17 +119,87 @@ cannot redirect the user after they leave the screen.
 PDF opening first refreshes the current patient and obtains a new authorized
 link. react-native-pdf renders a temporary local copy, with TLS trust bypass
 disabled, password support, page controls and native zoom. No external viewer
-service receives the PDF. Original Save and non-PDF opening retain platform
+service receives the PDF. Original download/share and non-PDF opening retain platform
 adapters. Closing removes the preview; a dedicated cache directory is also
 swept before startup/account transitions, covering interrupted processes.
 Persistent cache-cleanup failure blocks account entry. This is not an offline
 patient vault. Browser preview embeds the authorized PDF directly.
 
-Attachments retain existing ownership, types, limits and retry semantics:
-1–10 files per batch, 50 per patient, 25 MiB per ordinary file and 500 MiB for
-PPTX. Native upload streams from temporary picker copies. Doctors cannot upload
-admin-only clinical-report attachments; existing uploaded clinical reports
-appear under Reports. Generated report release restrictions are unchanged.
+Patient details pins compact demographics, a two-line clinical summary preview
+and Inputs/Outputs tabs above the file list. Read more opens a scrollable clinical
+details sheet with the full summary, clinical sections and case progress; Done
+returns to the selected file tab. Long summaries do not grow the pinned preview.
+Inputs has a fixed Add inputs action opening a category-review sheet. Documents
+use the web categories clinical-profile, veeg, referral and other; videos use
+eeg, veeg, semiology and other. A mixed batch validates every category and file
+before traffic, then finalizes documents through POST
+`/api/patients/{id}/documents` and videos through the existing POST
+`/api/patients/{id}/videos` endpoint. Limits are 1–10 files per batch, 50 documents
+and 10 videos per patient, 25 MiB per document/image, and 500 MiB per PPTX/video.
+Supported videos are MP4, M4V, MOV, WebM, MKV and AVI. Native uploads stream from
+temporary picker copies. Partial successes refresh the list; retry retains
+successful PUT keys and skips finalized files. Leaving cancels pending tasks
+and cleans local copies. Registration's referral picker stays documents-only.
+
+Outputs lists actual released PDFs and uploaded clinical reports, including
+MELD/AID-HS reports when attached and the approved epiSOLVE report. No tool report
+is synthesized. Doctors cannot upload admin-only clinical-report attachments.
+Generated-report release checks are unchanged. Opening/downloading/sharing
+rechecks the current account and fresh patient file membership; videos must
+belong to that patient's videos array. Native Download / share uses the system
+sheet (including Save to Files) after an authorized download and removes the
+temporary file after dismissal. Browser builds download the original file.
+Clinical details are available above either file tab. NC Studio and raw imaging remain outside mobile scope.
+
+File galleries use a virtualized grid with All/PDFs/Photos/Videos filters. The
+Videos filter uses full-width thumbnails. Tapping a photo or video thumbnail
+opens its full-screen gallery without an extra expand/open button. Photos
+page horizontally through the patient's photos and start at the tapped item;
+a counter and filename track the selected file. Photos support 1–5x pinch
+zoom, double-tap zoom/Fit, bounded panning, plus/minus controls and Fit reset.
+The pager yields one-finger drags to the photo while zoomed and restores
+photo-swiping at Fit. Selecting another photo resets its view; exports keep
+the original file bytes. Desktop viewers also support mouse dragging and
+Control/Command + wheel zoom. Videos start playback after
+that explicit tap. The top toolbar offers separate Share and Save actions. Only visible files in the focused,
+foreground patient screen load automatic previews. Opening a modal, navigating
+away, filtering or scrolling off a file disposes its preview/player. Video thumbnails
+start paused and muted; opened videos use native controls/fullscreen, disable persistent
+video caching and background/Picture-in-Picture playback. AVI and oversized
+document/image files retain access to the original rather than auto-previewing.
+
+`getFilePreview` shares an in-flight fresh-patient read across visible files,
+then rechecks owner/release membership before each POST `/api/download-url`.
+Every result remains bound to the current approved session. Stored bearer URLs
+are never used for previews. Native image/PDF copies share the account-cleared
+preview cache and are removed on preview disposal, including late downloads.
+Web PDF previews embed the authorized document directly without a third-party
+viewer; native PDFs use the existing renderer and disable link navigation.
+
+The development-only fixture entry bundles demo PDFs, CC0 landscape photographs
+and a silent H.264 clip under `e2e/fixtures/media/`; source/licensing notes are
+in that directory's README. Samples never call patient APIs. Fixture-selected
+files retain their actual bytes for preview and local save/share until logout
+or fixture unmount, with no backend writes. Release builds exclude this entry.
+Expo Video and Expo Asset are native dependencies; existing development clients
+need a rebuild after installing these packages.
+
+Gallery exports reauthorize the selected original before transfer and recheck
+the account after every permission/download wait. Share opens the system file
+share sheet; Save adds a copy to Photos/Gallery using Expo MediaLibrary's
+`Asset.create`. iOS requests add-only permission only after Save; modern Android
+uses app-owned MediaStore writes without library-read permissions. The Android
+manifest blocks broad image/video/audio/location reads and keeps scoped
+storage enabled via `config/withMediaSaving.cjs`, registered before other
+plugins so its manifest action runs last. Temporary export copies are removed
+after either action, including failures and stale/closed-gallery requests.
+
+Browser Save downloads the original; browser Share uses the Web Share file API
+when supported, never a bearer URL. Closing or backgrounding the gallery
+cancels pending exports before any new external action. Swiping is locked
+during an export so the action stays bound to the selected file.
+
+
 
 ## Notifications
 

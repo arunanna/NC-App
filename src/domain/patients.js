@@ -54,6 +54,12 @@ export function documents(patient) {
   return attachments(patient).filter(file => file.type !== 'clinical-report');
 }
 
+export function videos(patient) {
+  if (!isPatientAvailable(patient)) return [];
+  return (Array.isArray(patient.videos) ? patient.videos : []).filter(file => file && typeof file.s3Key === 'string' && file.s3Key
+    && /\.(?:mp4|m4v|mov|webm|mkv|avi)$/i.test(file.fileName || file.name || file.s3Key));
+}
+
 export function matchesPatient(patient, search = '', status = 'all') {
   if (!isPatientAvailable(patient)) return false;
   const query = search.trim().toLowerCase();
@@ -67,7 +73,7 @@ export function ownsFile(key, uid) {
 }
 
 export function canOpenFile(patient, key, uid) {
-  return ownsFile(key, uid) && [...releasedReports(patient), ...documents(patient)].some(file => file.s3Key === key);
+  return ownsFile(key, uid) && [...releasedReports(patient), ...documents(patient), ...videos(patient)].some(file => file.s3Key === key);
 }
 
 export function dateLabel(value, options = {}) {

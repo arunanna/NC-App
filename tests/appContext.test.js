@@ -304,3 +304,33 @@ test('referral upload survives normal renewal but stops on approval revocation',
     else assert.equal((await uploading).s3Key, 'clients/synthetic-a/patients/referral.pdf');
   }
 });
+
+test('visible file previews share one fresh patient read and each require a current owned file', async t => {
+  const key = 'clients/synthetic-a/inputs/sample.jpg'; const pdf = 'clients/synthetic-a/inputs/referral.pdf';
+  let reads = 0;
+  const harness = await setup(t, {patientRead: async () => {reads++; await tick(); return {exists: () => true, data: () => ({status: 'saved', additionalFiles: [{name: 'sample.jpg', s3Key: key}, {name: 'referral.pdf', s3Key: pdf}]})};},
+    fetch: url => response(200, url.includes('/api/download-url') ? {presignedUrl: 'https://storage.example.invalid/file'} : {})});
+  const patient = {id: 'p', status: 'saved', additionalFiles: [{name: 'sample.jpg', s3Key: key}, {name: 'referral.pdf', s3Key: pdf}]};
+  const result = await Promise.all(patient.additionalFiles.map(file => harness.provider.value.getFilePreview(patient, file)));
+  assert.equal(reads, 1); assert.equal(result.length, 2);
+  assert.equal(result[0].sessionKey, harness.provider.value.session.key);
+  assert.equal(harness.calls.filter(call => call.url.includes('/api/download-url')).length, 2);
+  await assert.rejects(harness.provider.value.getFilePreview(patient, {s3Key: 'clients/foreign/sample.jpg'}), /unavailable/);
+});
+
+test('automatic previews reject removed files, unreleased reports and account changes before returning URLs', async t => {
+  const file = {name: 'sample.jpg', s3Key: 'clients/synthetic-a/inputs/sample.jpg'};
+  let removed = true; const signed = deferred(); let signing = false;
+  const harness = await setup(t, {patientRead: async () => ({exists: () => true, data: () => ({status: 'pending', additionalFiles: removed ? [] : [file]})}),
+    fetch: url => {if (url.includes('/api/download-url')) {signing = true; return signed.promise;} return response(200, {});}});
+  const patient = {id: 'p', status: 'pending', additionalFiles: [file], pdfs: [{source: 'report-builder', name: 'draft.pdf', s3Key: 'clients/synthetic-a/reports/draft.pdf'}]};
+  await assert.rejects(harness.provider.value.getFilePreview(patient, file), /no longer available/);
+  await assert.rejects(harness.provider.value.getFilePreview(patient, patient.pdfs[0]), /unavailable/);
+  assert.equal(signing, false);
+  removed = false;
+  const pending = harness.provider.value.getFilePreview(patient, file);
+  await tick(); await tick(); assert.equal(signing, true);
+  const other = harness.user('synthetic-b'); harness.emit(other); await harness.flush();
+  signed.resolve(response(200, {presignedUrl: 'https://storage.example.invalid/file'}));
+  await assert.rejects(pending, /session|account|changed/i);
+});

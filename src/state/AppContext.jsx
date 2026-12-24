@@ -42,6 +42,7 @@ export function AppProvider({ children }) {
   const patientReadGate = useRef(createLatestPatientReadGate());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(null);
+  const pendingPreviewPatients = useRef(new Map());
   const [pdfPreview, setPdfPreview] = useState(null);
   const [pushStatus, setPushStatus] = useState({state: 'disabled', message: 'Enable alerts for patient status changes.'});
   const [notificationTarget, setNotificationTarget] = useState(null);
@@ -230,22 +231,31 @@ export function AppProvider({ children }) {
     }
   }, [session?.key, session?.access, session?.mode, pushManager, openNotification]);
 
-  const viewFile = useCallback(async (patient, file, download = false) => {
+  const getFilePreview = useCallback(async (patient, file, {download = false} = {}) => {
     const current = sessionRef.current; const version = current?.key;
-    if (!current || !canOpenFile(patient, file.s3Key, current.user.uid)) throw new Error('This document is unavailable.');
-    const fresh = await getPatient(patient.id);
+    if (!current || current.access !== 'approved' || !canOpenFile(patient, file.s3Key, current.user.uid)) throw new Error('This document is unavailable.');
+    const readKey = `${version}:${patient.id}`;
+    let read = pendingPreviewPatients.current.get(readKey);
+    if (!read) {
+      read = getPatient(patient.id).finally(() => {if (pendingPreviewPatients.current.get(readKey) === read) pendingPreviewPatients.current.delete(readKey);});
+      pendingPreviewPatients.current.set(readKey, read);
+    }
+    const fresh = await read;
     ensureCurrent(version);
     if (!canOpenFile(fresh, file.s3Key, current.user.uid)) throw new Error('This document is no longer available. Refresh the patient record.');
     const result = await api('/api/download-url', { method: 'POST', body: JSON.stringify({ key: file.s3Key,
       ...(download ? { downloadAs: file.fileName || file.name || 'document.pdf' } : {}) }) });
     ensureCurrent(version);
     const url = validDownloadUrl(result.presignedUrl, config.environment);
-    if (!download && isPdfDocument(file)) {
-      setPdfPreview({url, file, sessionKey: current.key, patientId: patient.id});
-      return;
-    }
-    await openDocument(url, file, download, () => ensureCurrent(version));
+    return {url, file, sessionKey: version, patientId: patient.id};
   }, [api, config.environment, ensureCurrent, getPatient]);
+
+  const assertFileCurrent = useCallback(preview => ensureCurrent(preview.sessionKey), [ensureCurrent]);
+  const viewFile = useCallback(async (patient, file, download = false) => {
+    const preview = await getFilePreview(patient, file, {download});
+    if (!download && isPdfDocument(file)) { setPdfPreview(preview); return; }
+    await openDocument(preview.url, file, download, () => assertFileCurrent(preview));
+  }, [getFilePreview, assertFileCurrent]);
 
   const attachFiles = useCallback(async (patientId, entries, onChange) => {
     const current = sessionRef.current; const version = current?.key;
@@ -254,7 +264,9 @@ export function AppProvider({ children }) {
     const patient = await getPatient(patientId); ensure();
     if (!patient) throw new Error('This patient is unavailable.');
     const result = await uploadAttachments({patientId, uid: current.user.uid, entries,
-      existingCount: patient.additionalFiles?.length || 0, existingKeys: (patient.additionalFiles || []).map(file => file.s3Key), api, putFile: putAttachment, ensureCurrent: ensure, onChange});
+      existingCount: patient.additionalFiles?.length || 0, existingKeys: (patient.additionalFiles || []).map(file => file.s3Key),
+      existingVideoCount: patient.videos?.length || 0, existingVideoKeys: (patient.videos || []).map(file => file.s3Key),
+      api, putFile: putAttachment, ensureCurrent: ensure, onChange});
     await Promise.all(entries.filter(entry => entry.attached).map(cleanupAttachment));
     return result;
   }, [api, ensureCurrent, getPatient]);
@@ -343,7 +355,7 @@ export function AppProvider({ children }) {
   }, [pdfPreview]);
   const consumeNotification = useCallback(() => setNotificationTarget(null), []);
   return <AppContext.Provider value={{ config, session, verifying: verifying || signingOut, error, servicesAvailable: !!services, signIn, logout,
-    refreshAccount, listPatients, recordPatients, getPatient, viewFile, attachFiles, requestReset,
+    refreshAccount, listPatients, recordPatients, getPatient, getFilePreview, assertFileCurrent, viewFile, attachFiles, requestReset,
     listInbox, markInboxRead, uploadReferral, extractReferral, createRegistration, getStorageUsage, uploadProfilePhoto, saveProfile, changePassword,
     pdfPreview, closePdfPreview, assertPdfCurrent,
     patientUpdate, pushStatus, enablePush: () => pushManager.enable(), disablePush: () => pushManager.disable(), notificationTarget, consumeNotification,

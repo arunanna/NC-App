@@ -6,7 +6,7 @@ const base = { owner: DEMO_USER.uid, referringCentre: 'Sample Medical Centre', p
   syndromeAetiology: 'Focal epilepsy', seizureFrequency: 'Recorded in the clinical history', numAsmsTried: 2,
   clinicalQuestion: 'Review the available clinical evidence for the epilepsy surgery evaluation.',
   pdfs: [], additionalFiles: [], analysesRequested: ['Integrated Full Report'] };
-const report = (id, source = 'report-builder') => ({ name: source === 'mdt' ? 'EPIC discussion report' : 'Final analysis report',
+const report = (id, source = 'report-builder') => ({ name: source === 'mdt' ? 'EPIC discussion report' : 'epiSOLVE report',
   fileName: `${id}-sample.pdf`, s3Key: `clients/demo-clinician/reports/${id}.pdf`, source, reportId: `report-${id}`,
   createdAt: '2026-11-17T09:00:00.000Z' });
 
@@ -23,9 +23,12 @@ export const DEMO_PATIENTS = [
     plannedSurgery: 'For EPIC discussion; no procedure selected', lesionLocation: 'Sample temporal region',
     relationshipToEloquentAreas: 'Sample assessment pending', intraOpMapping: 'To be discussed', areasOfConcern: 'Synthetic treatment-plan example.',
     surgeryHistory: [{ recordType: 'surgery', id: 'demo-surgery-1', plannedSurgery: 'Synthetic procedure example', surgeryDate: '2025-01-14', status: 'Completed' }],
-    finalReportKey: 'clients/demo-clinician/reports/demo-001.pdf', finalReportId: 'report-demo-001', pdfs: [report('demo-001')],
+    finalReportKey: 'clients/demo-clinician/reports/demo-001.pdf', finalReportId: 'report-demo-001', pdfs: [report('demo-001'), {...report('demo-001-meld', 'analysis'), name: 'MELD report'}, {...report('demo-001-aidhs', 'analysis'), name: 'AID-HS report'}],
+    videos: [{name: 'Sample landscape video.mp4', category: 'other', size: 120000, s3Key: 'clients/demo-clinician/inputs/sample-landscape.mp4'}],
     additionalFiles: [{ name: 'Clinical summary', fileName: 'sample-clinical-summary.pdf', type: 'clinical-profile', size: 148000,
       s3Key: 'clients/demo-clinician/documents/clinical-summary.pdf', uploadedAt: '2026-11-16T10:00:00.000Z' },
+      {name: 'Sample lake photo.jpg', fileName: 'sample-lake.jpg', type: 'other', size: 4300000, s3Key: 'clients/demo-clinician/inputs/sample-lake.jpg'},
+      {name: 'Sample mountain photo.jpg', fileName: 'sample-mountains.jpg', type: 'other', size: 4900000, s3Key: 'clients/demo-clinician/inputs/sample-mountains.jpg'},
       { name: 'Uploaded sample clinical report', fileName: 'sample-uploaded-report.pdf', type: 'clinical-report', size: 12000,
         s3Key: 'clients/demo-clinician/documents/uploaded-report.pdf', uploadedAt: '2026-11-16T10:00:00.000Z' }] },
   { ...base, id: 'demo-002', name: 'Demo Patient 002', mrn: 'SAMPLE-002', age: 26, sex: 'Male', episodeId: 'NC-DEMO-002',

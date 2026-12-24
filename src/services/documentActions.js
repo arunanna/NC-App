@@ -6,14 +6,14 @@ export function createDocumentOpener({ openBrowser, isSharingAvailable, download
     if (!download) { await openBrowser(url); return; }
     const available = await isSharingAvailable();
     assertCurrent();
-    if (!available || !cacheDirectory) throw new Error('Saving documents is unavailable on this device. Try opening the document instead.');
+    if (!available || !cacheDirectory) throw new Error('Downloading and sharing files is unavailable on this device. Try opening the file instead.');
     const extension = /\.([a-z0-9]{1,8})$/i.exec(file.fileName || file.name || '')?.[1] || 'pdf';
     const path = `${cacheDirectory}nc-document-${makeId()}.${extension}`;
     try {
       const result = await downloadFile(url, path);
       assertCurrent();
       if (result.status < 200 || result.status >= 300) throw new Error('The document could not be downloaded. Please try again.');
-      await shareFile(result.uri, { dialogTitle: 'Save document' });
+      await shareFile(result.uri, { dialogTitle: 'Download or share file', mimeType: file.contentType });
     } finally { await removeFile(path, { idempotent: true }).catch(() => {}); }
   };
 }

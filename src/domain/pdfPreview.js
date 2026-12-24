@@ -1,11 +1,12 @@
 // A preview owns one temporary local file. Late downloads are removed rather
 // than displayed after closing the reader or crossing an account boundary.
 export function createPdfPreviewLoader({downloadFile, removeFile, cacheDirectory, prepareDirectory = async () => {}, makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`}) {
-  return async function load(url, assertCurrent = () => {}) {
+  return async function load(url, assertCurrent = () => {}, extension = 'pdf') {
     assertCurrent();
     if (!cacheDirectory) throw new Error('The PDF reader is unavailable on this device.');
     await prepareDirectory(); assertCurrent();
-    const uri = `${cacheDirectory}nc-preview-${makeId()}.pdf`;
+    if (!/^(pdf|jpe?g|png|gif|webp)$/i.test(extension)) throw new Error('Unsupported file preview.');
+    const uri = `${cacheDirectory}nc-preview-${makeId()}.${extension}`;
     let retained = false;
     const cleanup = () => removeFile(uri, {idempotent: true}).catch(() => {});
     try {
