@@ -30,7 +30,7 @@ test('clinician app keeps the core workflow compact', async ({page, baseURL}) =>
   await page.getByRole('button', {name: 'Hide password', exact: true}).click();
   await expect(page.getByLabel('Password', {exact: true})).toHaveAttribute('type', 'password');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Add new patient', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'New Patient', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Open notifications', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Open account', exact: true})).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
@@ -78,10 +78,10 @@ test('clinician app keeps the core workflow compact', async ({page, baseURL}) =>
   await page.getByRole('button', {name: 'Back to settings', exact: true}).click();
   await page.getByRole('button', {name: 'Back to profile', exact: true}).click();
   await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
-  await page.getByRole('button', {name: 'Add new patient', exact: true}).click();
+  await page.getByRole('button', {name: 'New Patient', exact: true}).click();
   await page.getByLabel('Patient name', {exact: true}).fill('Synthetic New Patient');
   await page.getByLabel('Age', {exact: true}).fill('21');
-  await page.getByRole('button', {name: 'Save draft', exact: true}).click();
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Synthetic New Patient', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Open Synthetic New Patient', exact: true})).toBeVisible();
@@ -144,34 +144,103 @@ test('inbox delayed acknowledgement is invalidated on blur', async ({page}) => {
   await expect(page.getByRole('button', {name: 'Open update for Demo Patient 001', exact: true})).toBeEnabled();
 });
 
-test('replacement referral clears all previous details before saving B', async ({page}) => {
+test('registration reads attachments automatically and clears previous details before reading a replacement', async ({page}) => {
   await page.goto('/');
   await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
   await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await page.getByRole('button', {name: 'Add new patient', exact: true}).click();
+  await page.getByRole('button', {name: 'New Patient', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'New Patient', exact: true})).toBeVisible();
+  await expect(page.getByText(/referral/i)).toHaveCount(0);
+  for (const name of ['Patient name', 'Age', 'Sex']) await expect(page.getByLabel(name, {exact: true})).toBeVisible();
+  await expect(page.getByLabel('Clinical question', {exact: true})).toHaveCount(0);
+  const back = await page.getByRole('button', {name: 'Back to patients', exact: true}).boundingBox();
+  const heading = await page.getByRole('heading', {name: 'New Patient', exact: true}).boundingBox();
+  expect(back.x + back.width).toBeLessThanOrEqual(heading.x);
   const choose = async name => {
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', {name: 'Choose referral', exact: true}).click();
-    await (await chooser).setFiles({name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic only')});
+    await page.getByRole('button', {name: 'Choose document', exact: true}).click();
+    const picker = await chooser;
+    expect(picker.isMultiple()).toBe(false);
+    await picker.setFiles({name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic only')});
   };
   await page.getByLabel('Patient name', {exact: true}).fill('Manual first source');
   await choose('synthetic-A.pdf');
-  await page.getByRole('button', {name: 'Read document', exact: true}).click();
+  await expect(page.getByText(/Details filled in/)).toBeVisible();
   await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Manual first source');
+  await expect(page.getByLabel('Sex', {exact: true})).toHaveValue('Female');
+  await page.getByRole('button', {name: 'Review or edit clinical details', exact: true}).click();
   await page.getByLabel('Clinical question', {exact: true}).fill('Correction for A');
   await choose('rejected.exe');
   await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Manual first source');
   await expect(page.getByLabel('Clinical question', {exact: true})).toHaveValue('Correction for A');
   await expect(page.getByText('synthetic-A.pdf', {exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__deferIntakeRead = true;});
   await choose('synthetic-B.pdf');
-  for (const name of ['Patient name', 'Age', 'Clinical question', 'Clinical document summary']) await expect(page.getByLabel(name, {exact: true})).toHaveValue('');
-  await expect(page.getByText(/Referral replaced. All patient details/)).toBeVisible();
-  await page.getByRole('button', {name: 'Read document', exact: true}).click();
+  await expect(page.getByRole('progressbar', {name: 'Reading document', exact: true})).toBeVisible();
+  for (const name of ['Patient name', 'Age', 'Sex', 'Clinical question', 'Clinical document summary']) await expect(page.getByLabel(name, {exact: true})).toHaveValue('');
+  await expect(page.getByText(/Attachment replaced. Previous patient details/)).toBeVisible();
+  for (const name of ['Save', 'Choose document', 'Back to patients']) await expect(page.getByRole('button', {name, exact: true})).toBeDisabled();
+  await expect(page.getByLabel('Patient name', {exact: true})).not.toBeEditable();
+  await page.evaluate(() => {globalThis.__deferIntakeRead = false; globalThis.__resolveIntakeRead();});
   await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Synthetic Patient B');
-  await page.getByRole('button', {name: 'Save draft', exact: true}).click();
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Synthetic Patient B', exact: true})).toBeVisible();
   await expect(page.getByText('Correction for A', {exact: true})).toHaveCount(0);
+});
+
+test('photo reading can be retried without losing manual corrections or the original attachment', async ({page, baseURL}) => {
+  const external = [];
+  await page.route('**/*', async route => {const url = new URL(route.request().url()); if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) {external.push(url.origin); await route.abort();} else await route.continue();});
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'New Patient', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Take photo', exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__syntheticIntakeFailure = true;});
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', {name: 'Photos', exact: true}).click();
+  await (await chooser).setFiles({name: 'synthetic-note.png', mimeType: 'image/png', buffer: Buffer.from('synthetic photo placeholder')});
+  await expect(page.getByRole('alert')).toContainText('could not be read automatically');
+  await expect(page.getByText('synthetic-note.png', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Save', exact: true})).toBeEnabled();
+  await page.getByLabel('Patient name', {exact: true}).fill('Synthetic Manual Correction');
+  const cancelled = page.waitForEvent('filechooser');
+  await page.getByRole('button', {name: 'Choose document', exact: true}).click();
+  await (await cancelled).setFiles([]);
+  await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Synthetic Manual Correction');
+  await expect(page.getByText('synthetic-note.png', {exact: true})).toBeVisible();
+  await page.evaluate(() => {globalThis.__syntheticIntakeFailure = false;});
+  await page.getByRole('button', {name: 'Retry reading', exact: true}).click();
+  await expect(page.getByText(/Details filled in/)).toBeVisible();
+  await expect(page.getByLabel('Patient name', {exact: true})).toHaveValue('Synthetic Manual Correction');
+  await expect(page.getByLabel('Age', {exact: true})).toHaveValue('21');
+  await expect(page.getByRole('button', {name: 'Retry reading', exact: true})).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__syntheticIntakeReads)).toEqual(['synthetic-note.png', 'synthetic-note.png']);
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Synthetic Manual Correction', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Open synthetic-note.png', exact: true})).toBeVisible();
+  expect(external).toEqual([]);
+});
+
+test('a document reading failure still allows manual saving with the attachment retained', async ({page}) => {
+  await page.goto('/');
+  await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
+  await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.getByRole('button', {name: 'New Patient', exact: true}).click();
+  await page.evaluate(() => {globalThis.__syntheticIntakeFailure = true;});
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', {name: 'Choose document', exact: true}).click();
+  await (await chooser).setFiles({name: 'synthetic-note.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('synthetic document placeholder')});
+  await expect(page.getByRole('alert')).toContainText('attachment will still be saved');
+  await page.getByLabel('Patient name', {exact: true}).fill('Synthetic Manual Patient');
+  await page.getByLabel('Age', {exact: true}).fill('0');
+  await page.getByLabel('Sex', {exact: true}).fill('Male');
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Synthetic Manual Patient', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Open synthetic-note.docx', exact: true})).toBeVisible();
 });
 
 test('patient name and demographics move into details together and reverse into the card', async ({page}) => {
@@ -640,9 +709,9 @@ test('password update checks old password and confirmation, with full-width bott
   await page.getByLabel('Email address', {exact: true}).fill('fixture@example.invalid');
   await page.getByLabel('Password', {exact: true}).fill('synthetic-only');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expectBottomAction(page, 'Add new patient');
-  await page.getByRole('button', {name: 'Add new patient', exact: true}).click();
-  await expectBottomAction(page, 'Save draft');
+  await expectBottomAction(page, 'New Patient');
+  await page.getByRole('button', {name: 'New Patient', exact: true}).click();
+  await expectBottomAction(page, 'Save');
   await page.getByRole('button', {name: 'Back to patients', exact: true}).click();
   await page.getByRole('button', {name: 'Open account', exact: true}).click();
   await expectBottomAction(page, 'Save changes');

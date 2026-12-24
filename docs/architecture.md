@@ -190,28 +190,41 @@ tests exercise token-observer callbacks as well as API retries.
   events from loaded patient snapshots. Names are resolved from current owned
   patients; missing/deleting patients are not returned. No notification
   backfill or automatic retention policy is introduced.
-- POST `/api/mobile/intake/extract` reads an already uploaded ordinary referral
-  key and returns established clinical mapping plus transient review flags.
+- POST `/api/mobile/intake/extract` reads an already uploaded source photo or
+  document and returns established clinical mapping plus transient review flags.
+  The existing backend uses Claude for transcription and clinical mapping.
   Long requests use public `longRequestsBaseUrl`, the direct SSR HTTPS origin,
   to avoid Hosting's 60-second proxy timeout. Supported automatic formats are
   PDF/JPEG/PNG/WebP/TXT, bounded to 8 MiB/100,000 text characters. Unsupported or
   failed extraction still allows manual creation with the original retained.
 - POST `/api/mobile/patients` forwards a forced-saved, allowlisted draft and
-  original referral to the existing createPatient function with the caller's
+  original attachment to the existing createPatient function with the caller's
   token. The function remains authoritative for IDs, ownership, attestation,
-  object claims and idempotency. Only core fields actually reviewed on the
-  quick form are sent; imaging/submission remain website tasks.
+  object claims and idempotency. Only the quick form's allowlisted identity and
+  optional clinical fields are sent; imaging/submission remain website tasks.
+  The backend's legacy `referral` source type is unchanged; registration labels
+  use photo/document terminology.
 
 A registration attempt retains its successful upload key and idempotency key on
 retry. Confirmed rejection allows correction when no earlier uncertain write
 exists; network/5xx uncertainty preserves the exact submitted attempt. Local
 staging is cleaned on leaving the screen. No live patient writes occur in tests.
 
-Choosing a replacement referral clears all previous patient details, including
-manual corrections, and explains the reset before the next read/save. Choosing
-the first referral preserves existing manual entries. Cancelling or rejecting a
-selection retains the existing source and fields. This prevents details from
-one referral being saved against another original document.
+Home's **+ New Patient** opens a form with a left-aligned back arrow and a fixed
+**Save** footer. Choose document, Take photo and Photos use single selection and
+automatically upload/read the selected attachment. Upload percentage and reading
+progress are distinct. Saving, editing and another selection wait for reading to
+finish. Name, age and sex stay visible; the other four quick-form fields sit in
+the collapsed **Clinical details (optional)** section. Manual registration also
+works without an attachment.
+
+Choosing a replacement attachment clears all previous patient details, including
+manual corrections, and explains the reset before the automatic read/save.
+Choosing the first attachment preserves existing manual entries. Cancelling or
+rejecting a selection retains the existing source and fields. Late results are
+ignored after leaving the screen or changing its source. Failed reading offers
+retry or manual entry and still retains the original for saving. This prevents
+details from one source being saved against another original document.
 
 The patient registry reloads on navigation focus while preserving search and
 status filters; blur invalidates/aborts the previous request. Inbox open actions
@@ -243,7 +256,8 @@ and 10 videos per patient, 25 MiB per document/image, and 500 MiB per PPTX/video
 Supported videos are MP4, M4V, MOV, WebM, MKV and AVI. Native uploads stream from
 temporary picker copies. Partial successes refresh the list; retry retains
 successful PUT keys and skips finalized files. Leaving cancels pending tasks
-and cleans local copies. Registration's referral picker stays documents-only.
+and cleans local copies. Registration accepts documents and still photos; videos
+remain a patient-input workflow after saving.
 
 Outputs lists actual released PDFs and uploaded clinical reports, including
 MELD/AID-HS reports when attached and the approved epiSOLVE report. No tool report

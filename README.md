@@ -2,7 +2,7 @@
 
 A React Native / Expo clinician companion sharing the existing NeuroClarity
 backend. JavaScript/JSX. Patients is the main screen; the top-right notification
-and profile icons open Inbox and Account. A fixed full-width **Add new patient**
+and profile icons open Inbox and Account. A fixed full-width **+ New Patient**
 button opens registration. iOS patient search sits above that button; Android
 and web keep search above the list. There is no bottom tab bar.
 
@@ -14,7 +14,7 @@ swipeable full-screen viewing with photo pan, pinch/double-tap zoom, Fit reset,
 and separate top Share and Save actions;
 released analysis and EPIC reports; in-app PDF reading with
 page navigation and zoom; original-file download/sharing from the native system sheet; files,
-camera and photo/video library selection; quick patient registration with optional referral autofill;
+camera and photo/video library selection; quick patient registration with optional document autofill;
 persistent case inbox. Profile shows the clinician's name, authenticated email,
 phone, designation, speciality, hospital/affiliation, city and storage usage.
 Profile photos can be uploaded or changed (JPEG/PNG/WebP/GIF, up to 5 MiB), and
@@ -77,10 +77,18 @@ recovery remains available before sign-in. Main actions use full-width bottom
 footers with safe-area spacing and keyboard avoidance: sign-in/recovery,
 account access, patient registration, profile save, password update and sign-out.
 
-Quick registration creates a **saved draft**, not an analysis submission.
-Clinicians review core fields; the original referral remains attached. PDF,
-JPEG, PNG, WebP and TXT up to 8 MiB support automatic reading; other supported
-attachments can be saved with manual details. Name and age are required.
+**New Patient** has a back arrow on the left and a fixed **Save** action.
+Choose a document, take a photo or select one from Photos; upload and reading
+start automatically through the existing authenticated Claude intake API.
+Name, age and sex are the primary fields. Hospital ID, centre, clinical summary
+and clinical question are under **Clinical details (optional)**. Name and age
+are required; manual entry is also available without an attachment.
+PDF, JPEG, PNG, WebP and TXT up to 8 MiB support automatic reading. Failed reading
+offers **Retry reading** and manual entry while retaining the original attachment.
+Other supported document formats can be attached and saved with manual details.
+Replacing an attachment clears the previous patient details before reading the
+replacement; cancelling selection keeps them. Saving creates a saved patient;
+imaging and submission for analysis remain website workflows.
 
 ## Configure and run
 

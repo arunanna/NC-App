@@ -100,8 +100,13 @@ export default function FixtureApp() {
     patientUpdate: null, notificationTarget: null, consumeNotification() {},
     pushStatus: {state: 'disabled', message: 'Notifications are off'}, enablePush: async () => {}, disablePush: async () => {}, showNotice: setNotice, notice, dismissNotice: () => setNotice(null),
     listInbox, getStorageUsage, uploadProfilePhoto, saveProfile, changePassword, markInboxRead: async () => {if (globalThis.__deferInboxAck) await new Promise(resolve => {globalThis.__resolveInboxAck = resolve;}); read.current = true;},
-    uploadReferral: async entry => {entry.uploaded = {s3Key: `clients/demo-clinician/patients/123_${entry.name}`, name: entry.name, type: 'referral'};},
-    extractReferral: async entry => ({form: {name: entry.name === 'synthetic-B.pdf' ? 'Synthetic Patient B' : 'Synthetic New Patient', age: '21', clinicalSummary: 'Synthetic referral summary.'}, flags: []}),
+    uploadReferral: async (entry, onProgress) => {entry.uploaded ||= {s3Key: `clients/demo-clinician/patients/123_${entry.name}`, name: entry.name, size: entry.size, contentType: entry.contentType, type: 'referral'}; onProgress?.(100);},
+    extractReferral: async entry => {
+      globalThis.__syntheticIntakeReads = [...(globalThis.__syntheticIntakeReads || []), entry.name];
+      if (globalThis.__deferIntakeRead) await new Promise(resolve => {globalThis.__resolveIntakeRead = resolve;});
+      if (globalThis.__syntheticIntakeFailure) throw new Error('Synthetic document reading unavailable.');
+      return {form: {name: entry.name === 'synthetic-B.pdf' ? 'Synthetic Patient B' : 'Synthetic New Patient', age: '21', sex: 'Female', clinicalSummary: 'Synthetic clinical summary.'}, flags: []};
+    },
     createRegistration: async attempt => {const id = 'fixture-created'; patients.current = [...patients.current, {...attempt.form, id, status: 'saved', additionalFiles: attempt.entry?.uploaded ? [attempt.entry.uploaded] : []}]; return {id};},
     attachFiles: async (patientId, entries, onChange) => {
       const patient = patients.current.find(record => record.id === patientId);

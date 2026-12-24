@@ -1,7 +1,7 @@
 import { DOCUMENT_MIME, VIDEO_MIME, validateAttachment, validateInput } from '../domain/attachments';
-export async function pickAttachments(source, {includeVideos = false} = {}) {
+export async function pickAttachments(source, {includeVideos = false, multiple = true} = {}) {
   return new Promise((resolve, reject) => {
-    const input = document.createElement('input'); input.type = 'file'; input.multiple = source !== 'camera';
+    const input = document.createElement('input'); input.type = 'file'; input.multiple = multiple && source !== 'camera';
     const extensions = source === 'videos' && includeVideos ? VIDEO_MIME : {...DOCUMENT_MIME, ...(includeVideos ? VIDEO_MIME : {})};
     input.accept = source === 'files' || source === 'videos' ? Object.keys(extensions).map(extension => `.${extension}`).join(',') : 'image/jpeg,image/png,image/gif,image/webp';
     if (source === 'camera') input.setAttribute('capture', 'environment');

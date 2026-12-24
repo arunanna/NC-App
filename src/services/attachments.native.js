@@ -4,15 +4,15 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { validateAttachment, validateInput } from '../domain/attachments';
 
 const ownedDirectory = () => `${FileSystem.cacheDirectory}nc-attachments/`;
-export async function pickAttachments(source, {includeVideos = false} = {}) {
+export async function pickAttachments(source, {includeVideos = false, multiple = true} = {}) {
   let result;
   if (source === 'camera') {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) throw new Error('Camera access is needed to photograph a document. Enable Camera in your device settings.');
     result = await ImagePicker.launchCameraAsync({mediaTypes: ['images'], quality: 0.9, exif: false, base64: false});
   } else if (source === 'photos' || (source === 'videos' && includeVideos)) {
-    result = await ImagePicker.launchImageLibraryAsync({mediaTypes: source === 'videos' ? ['videos'] : ['images'], allowsMultipleSelection: true, selectionLimit: 10, quality: 0.9, exif: false, base64: false, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible});
-  } else result = await DocumentPicker.getDocumentAsync({type: '*/*', multiple: true, copyToCacheDirectory: true});
+    result = await ImagePicker.launchImageLibraryAsync({mediaTypes: source === 'videos' ? ['videos'] : ['images'], allowsMultipleSelection: multiple, selectionLimit: multiple ? 10 : 1, quality: 0.9, exif: false, base64: false, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible});
+  } else result = await DocumentPicker.getDocumentAsync({type: '*/*', multiple, copyToCacheDirectory: true});
   if (result.canceled) return [];
   const created = [];
   try {

@@ -10,9 +10,9 @@ export function registrationForm(values) {
   return form;
 }
 export async function uploadRegistrationSource({entry, uid, api, putFile, ensureCurrent, onChange = () => {}}) {
-  const ensure = () => {ensureCurrent(); if (entry.cancelled) throw new Error('The referral upload was cancelled.');};
+  const ensure = () => {ensureCurrent(); if (entry.cancelled) throw new Error('The document upload was cancelled.');};
   validateAttachment(entry); ensure();
-  if (entry.uploaded) {if (!ownsFile(entry.uploaded.s3Key, uid)) throw new Error('The referral belongs to another account.'); return entry.uploaded;}
+  if (entry.uploaded) {if (!ownsFile(entry.uploaded.s3Key, uid)) throw new Error('The document belongs to another account.'); return entry.uploaded;}
   const result = await api('/api/upload-url', {method: 'POST', body: JSON.stringify({fileName: entry.name, contentType: entry.contentType, expectedSize: entry.size})});
   ensure();
   if (!ownsFile(result.key, uid) || !isSafeUrl(result.presignedPutUrl, 'production')) throw new Error('The upload destination could not be verified.');
@@ -27,7 +27,7 @@ export function extractRegistration({entry, api}) {
 }
 export function saveRegistration({attempt, api}) {
   const form = registrationForm(attempt.form);
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(attempt.idempotencyKey || '')) throw new Error('This draft could not be prepared. Please reopen registration.');
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(attempt.idempotencyKey || '')) throw new Error('This patient could not be prepared. Please reopen registration.');
   return api('/api/mobile/patients', {method: 'POST', body: JSON.stringify({form, status: 'saved', idempotencyKey: attempt.idempotencyKey, additionalFiles: attempt.entry?.uploaded ? [attempt.entry.uploaded] : []})});
 }
 
